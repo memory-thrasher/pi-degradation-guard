@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+
+MODELS_DIR=/mnt/data/ai_models
+PRESET=$HOME/projects/pi/presets.ini
+
+python3 ./assign-gpus.py --models-dir "$MODELS_DIR" --preset "$PRESET" --spec-draft-n-max 4 --parallel 4
+exec nice -n10 llama-server --models-dir "$MODELS_DIR" --models-preset "$PRESET" --no-models-autoload --jinja --host 0.0.0.0 --port 8000 --offline

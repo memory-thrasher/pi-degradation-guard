@@ -1,0 +1,37 @@
+[Qwen3.8-27B-Q4_K_M]
+device = Vulkan0
+ctx-size = 262144
+gpu-layers = 99
+fit = off
+cache-type-k = q4_0
+cache-type-v = q4_0
+parallel = 4
+kvu = 1
+cache-ram = 33630
+load-on-startup = 1
+spec-type = draft-mtp
+spec-draft-n-max = 4
+[Qwen3.8-27B-Q8_0]
+device = Vulkan2
+ctx-size = 159488
+gpu-layers = 99
+fit = off
+cache-type-k = q4_0
+cache-type-v = q4_0
+parallel = 4
+kvu = 1
+cache-ram = 20849
+load-on-startup = 1
+spec-type = draft-mtp
+spec-draft-n-max = 4
+[stable-code]
+device = Vulkan1
+ctx-size = 14848
+gpu-layers = 99
+fit = off
+cache-type-k = q4_0
+cache-type-v = q4_0
+parallel = 4
+kvu = 1
+cache-ram = 8700
+load-on-startup = 1

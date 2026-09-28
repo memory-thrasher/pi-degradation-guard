@@ -1,0 +1,732 @@
+#!/usr/bin/env python3
+"""Pin each GGUF to a GPU and write a llama.cpp router preset.
+
+Reads `llama-server --list-devices` and GGUF metadata (no weights are loaded).
+Models are matched to GPUs by weight size. A GPU is only eligible if the
+weights fit and the metadata context length, or as much of it as possible,
+still has room beside a fixed margin.
+
+Router flags such as -mg are not a pin: with the default split mode they do
+not keep a model on one card, and a router-level -mg is copied into every
+model. This script sets `device` per model instead. Start the router with
+`--models-preset` and without `-mg` / `--device`.
+"""
+
+import argparse
+import math
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+GGUF_MAGIC = 0x46554747
+CTX_ALIGN = 256
+KV_F16 = 2
+# Highest quality first. q4_0 is the smallest type this Vulkan build can pack.
+KV_LADDER = ("f16", "q8_0", "q4_0")
+# A full slot's KV is the raw cache. 5/3 turns a 3 GiB slot into the 5 GiB
+# reserve requested for prompt-cache swapping, so 4 slots land near 20 GiB
+# rather than a flat 32 GiB.
+SLOT_RESERVE = 5 / 3
+
+# Block bytes / values, for optional cache-type-k/v already in the preset.
+KV_TYPE_BYTES = {
+    "f32": 4.0,
+    "f16": 2.0,
+    "bf16": 2.0,
+    "q8_0": 34 / 32,
+    "q5_0": 22 / 32,
+    "q5_1": 24 / 32,
+    "q4_0": 18 / 32,
+    "q4_1": 20 / 32,
+    "q4_k": 144 / 256,
+    "q5_k": 176 / 256,
+    "q6_k": 210 / 256,
+    "iq4_nl": 18 / 32,
+}
+
+DEVICE_RE = re.compile(
+    r"^\s*(\S+):\s+(.+?)\s+\((\d+)\s+MiB,\s*(\d+)\s+MiB free\)\s*$"
+)
+SHARD_RE = re.compile(r"^(?P<base>.+)-\d{5}-of-\d{5}$")
+
+
+def die(message):
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def read_gguf_metadata(path):
+    """Return general.* and <arch>.* metadata. Does not read tensor data."""
+    meta = {}
+    with open(path, "rb") as handle:
+        magic, version = struct.unpack("<II", handle.read(8))
+        if magic != GGUF_MAGIC:
+            raise ValueError(f"{path} is not a GGUF file")
+        if version < 2:
+            raise ValueError(f"{path} has unsupported GGUF version {version}")
+        _tensor_count, kv_count = struct.unpack("<QQ", handle.read(16))
+        for _ in range(kv_count):
+            key = _read_string(handle)
+            value_type = struct.unpack("<I", handle.read(4))[0]
+            if key == "general.architecture" or key.startswith(_arch_prefix(meta)):
+                meta[key] = _read_value(handle, value_type)
+            else:
+                _skip_value(handle, value_type)
+            if "general.architecture" not in meta and key != "general.architecture":
+                # Keys before architecture are skipped; architecture is first in practice.
+                pass
+    if "general.architecture" not in meta:
+        # Reread, keeping every key. Some files put architecture later; the
+        # first pass only keeps arch-prefixed keys after it has been seen.
+        meta = _read_all_metadata(path)
+    return meta
+
+
+def _arch_prefix(meta):
+    arch = meta.get("general.architecture")
+    return f"{arch}." if arch else "\0"
+
+
+def _read_all_metadata(path):
+    meta = {}
+    with open(path, "rb") as handle:
+        magic, version = struct.unpack("<II", handle.read(8))
+        if magic != GGUF_MAGIC or version < 2:
+            raise ValueError(f"{path} is not a readable GGUF file")
+        _tensor_count, kv_count = struct.unpack("<QQ", handle.read(16))
+        for _ in range(kv_count):
+            key = _read_string(handle)
+            value_type = struct.unpack("<I", handle.read(4))[0]
+            if key == "general.architecture" or "." in key:
+                meta[key] = _read_value(handle, value_type)
+            else:
+                _skip_value(handle, value_type)
+    return meta
+
+
+def _read_string(handle):
+    length = struct.unpack("<Q", handle.read(8))[0]
+    return handle.read(length).decode("utf-8", "replace")
+
+
+def _read_value(handle, value_type):
+    if value_type == 8:
+        return _read_string(handle)
+    if value_type == 9:
+        elem_type = struct.unpack("<I", handle.read(4))[0]
+        length = struct.unpack("<Q", handle.read(8))[0]
+        if elem_type == 7 and length <= 4096:
+            return [bool(struct.unpack("<B", handle.read(1))[0]) for _ in range(length)]
+        if elem_type in (4, 5, 10, 11) and length <= 64:
+            return [_read_scalar(handle, elem_type) for _ in range(length)]
+        for _ in range(length):
+            _skip_value(handle, elem_type)
+        return None
+    return _read_scalar(handle, value_type)
+
+
+def _read_scalar(handle, value_type):
+    formats = {
+        0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i",
+        6: "<f", 7: "<B", 10: "<Q", 11: "<q", 12: "<d",
+    }
+    if value_type not in formats:
+        raise ValueError(f"unsupported GGUF type {value_type}")
+    size = struct.calcsize(formats[value_type])
+    value = struct.unpack(formats[value_type], handle.read(size))[0]
+    if value_type == 7:
+        return bool(value)
+    return value
+
+
+def _skip_value(handle, value_type):
+    if value_type == 8:
+        length = struct.unpack("<Q", handle.read(8))[0]
+        handle.seek(length, 1)
+        return
+    if value_type == 9:
+        elem_type = struct.unpack("<I", handle.read(4))[0]
+        length = struct.unpack("<Q", handle.read(8))[0]
+        for _ in range(length):
+            _skip_value(handle, elem_type)
+        return
+    sizes = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+    if value_type not in sizes:
+        raise ValueError(f"unsupported GGUF type {value_type}")
+    handle.seek(sizes[value_type], 1)
+
+
+def discover_models(models_dir):
+    groups = {}
+    for path in sorted(models_dir.glob("*.gguf")):
+        if "mmproj" in path.name.lower():
+            continue
+        stem = path.stem
+        shard = SHARD_RE.match(stem)
+        model_id = shard.group("base") if shard else stem
+        groups.setdefault(model_id, []).append(path)
+    models = []
+    for model_id, paths in groups.items():
+        paths.sort()
+        meta = read_gguf_metadata(paths[0])
+        arch = meta.get("general.architecture")
+        if not arch:
+            print(f"warning: {paths[0].name} has no architecture; skipping", file=sys.stderr)
+            continue
+        models.append(Model(model_id, paths, meta, arch))
+    return models
+
+
+class Model:
+    def __init__(self, model_id, paths, meta, arch):
+        self.id = model_id
+        self.paths = paths
+        self.file_size = sum(path.stat().st_size for path in paths)
+        self.target_ctx = int(meta.get(f"{arch}.context_length") or 0)
+        if self.target_ctx <= 0:
+            raise ValueError(f"{model_id} has no {arch}.context_length")
+        # Number of MTP blocks in the file. Not a suggested draft depth.
+        self.nextn_layers = int(meta.get(f"{arch}.nextn_predict_layers") or 0)
+        self.n_layer = int(meta.get(f"{arch}.block_count") or 0)
+        n_head = int(meta.get(f"{arch}.attention.head_count") or 0)
+        n_head_kv = int(meta.get(f"{arch}.attention.head_count_kv") or n_head or 0)
+        n_embd = int(meta.get(f"{arch}.embedding_length") or 0)
+        key_len = meta.get(f"{arch}.attention.key_length")
+        value_len = meta.get(f"{arch}.attention.value_length")
+        self.head_k = int(key_len or (n_embd // n_head if n_head else 0))
+        self.head_v = int(value_len or self.head_k)
+        self.n_head_kv = n_head_kv
+        recurrent = meta.get(f"{arch}.attention.recurrent_layers")
+        if isinstance(recurrent, list) and len(recurrent) == self.n_layer:
+            self.full_layers = sum(1 for flag in recurrent if not flag)
+            self.recurrent_layers = self.n_layer - self.full_layers
+        else:
+            interval = meta.get(f"{arch}.full_attention_interval")
+            if interval:
+                self.full_layers = max(1, (self.n_layer + int(interval) - 1) // int(interval))
+                self.recurrent_layers = self.n_layer - self.full_layers
+            else:
+                self.full_layers = self.n_layer
+                self.recurrent_layers = 0
+        swa = meta.get(f"{arch}.attention.sliding_window")
+        self.sliding_window = int(swa) if isinstance(swa, int) and swa > 0 else None
+        state = int(meta.get(f"{arch}.ssm.state_size") or 0)
+        inner = int(meta.get(f"{arch}.ssm.inner_size") or 0)
+        conv = int(meta.get(f"{arch}.ssm.conv_kernel") or 0)
+        # Recurrent state is context-independent. f32 is the conservative case.
+        self.fixed_state = 0
+        if self.recurrent_layers and state and inner:
+            self.fixed_state = self.recurrent_layers * state * inner * 4
+            if conv:
+                self.fixed_state += self.recurrent_layers * conv * inner * 4
+
+    def bytes_per_token(self, kv_bytes):
+        if self.full_layers <= 0 or self.n_head_kv <= 0 or self.head_k <= 0:
+            return 0
+        per_layer = self.n_head_kv * (self.head_k + self.head_v) * kv_bytes
+        return self.full_layers * per_layer
+
+    def kv_bytes(self, ctx, kv_bytes):
+        span = ctx if self.sliding_window is None else min(ctx, self.sliding_window)
+        return int(self.bytes_per_token(kv_bytes) * span)
+
+    def footprint(self, ctx, overhead, kv_bytes):
+        return self.file_size + overhead + self.fixed_state + self.kv_bytes(ctx, kv_bytes)
+
+
+class Gpu:
+    def __init__(self, device, description, total_mib, free_mib, margin, budget, budget_note):
+        self.device = device
+        self.description = description
+        self.total_mib = total_mib
+        self.free_mib = free_mib
+        self.budget = budget
+        self.budget_note = budget_note
+        self.usable = max(0, budget - margin * 1024 * 1024)
+
+
+def vulkan_heaps():
+    """Return {device name: (device_local_bytes, host_bytes)} from vulkaninfo."""
+    try:
+        result = subprocess.run(
+            ["vulkaninfo"],
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return {}
+    if result.returncode != 0 or not result.stdout:
+        return {}
+    heaps = {}
+    name = None
+    device_local = 0
+    host = 0
+    current_size = None
+    in_heaps = False
+
+    def finish():
+        nonlocal name, device_local, host
+        if name and name not in heaps:
+            heaps[name] = (device_local, host)
+        name = None
+        device_local = 0
+        host = 0
+
+    for line in result.stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("deviceName"):
+            finish()
+            name = stripped.split("=", 1)[1].strip()
+            in_heaps = False
+            continue
+        if name and stripped.startswith("memoryHeaps:"):
+            in_heaps = True
+            continue
+        if not in_heaps or name is None:
+            continue
+        if stripped.startswith("memoryTypes:"):
+            in_heaps = False
+            continue
+        size_match = re.match(r"size\s+=\s+(\d+)", stripped)
+        if size_match:
+            current_size = int(size_match.group(1))
+            continue
+        if "MEMORY_HEAP_DEVICE_LOCAL_BIT" in stripped and current_size:
+            device_local = max(device_local, current_size)
+            current_size = None
+            continue
+        if stripped == "None" and current_size:
+            host = max(host, current_size)
+            current_size = None
+    finish()
+    return heaps
+
+
+def list_gpus(llama_server, margin):
+    try:
+        result = subprocess.run(
+            [llama_server, "--list-devices"],
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        die(f"could not run {llama_server}: {exc}")
+    if result.returncode != 0:
+        die(result.stderr.strip() or f"{llama_server} --list-devices failed")
+    heaps = vulkan_heaps()
+    gpus = []
+    for line in result.stdout.splitlines():
+        match = DEVICE_RE.match(line)
+        if not match:
+            continue
+        device, description, total, free = match.groups()
+        # Budget the device-local heap llama.cpp uses for layer placement.
+        # A larger host/GTT heap can hold a bigger context, but --fit then
+        # leaves most layers on the CPU and decode never keeps the GPU busy.
+        budget = int(total) * 1024 * 1024
+        note = "device-local"
+        gpus.append(Gpu(device, description, int(total), int(free), margin, budget, note))
+    if not gpus:
+        detail = result.stderr.strip()
+        die("no GPUs reported by --list-devices" + (f"\n{detail}" if detail else ""))
+    return gpus
+
+
+def align_down(value, target):
+    if value >= target:
+        return target
+    if value < CTX_ALIGN:
+        return max(0, value)
+    return value - (value % CTX_ALIGN)
+
+
+def allocate(models, usable, overhead, kv_bytes, min_ctx):
+    """Share one GPU. Returns {model: ctx} or None if weights do not fit.
+
+    kv_bytes is ignored. Each model picks f16, then q8_0, then q4_0, so the
+    context can grow without pushing layers off the GPU.
+    """
+    del kv_bytes
+    if not models:
+        return {}
+    if sum(model.file_size + overhead + model.fixed_state for model in models) > usable:
+        return None
+    types = {model: "f16" for model in models}
+
+    def pack():
+        ctx = {}
+        for model in models:
+            floor = min(model.target_ctx, min_ctx)
+            ctx[model] = align_down(floor, model.target_ctx)
+        used = sum(
+            model.footprint(ctx[model], overhead, KV_TYPE_BYTES[types[model]]) for model in models
+        )
+        if used > usable:
+            return None
+        while True:
+            candidates = []
+            for model in models:
+                if ctx[model] >= model.target_ctx:
+                    continue
+                step = min(CTX_ALIGN, model.target_ctx - ctx[model])
+                grown = ctx[model] + step
+                width = KV_TYPE_BYTES[types[model]]
+                delta = model.kv_bytes(grown, width) - model.kv_bytes(ctx[model], width)
+                if delta <= usable - used:
+                    candidates.append((ctx[model] / model.target_ctx, model, grown, delta))
+            if not candidates:
+                break
+            _ratio, model, grown, delta = min(candidates, key=lambda item: (item[0], -item[1].file_size))
+            ctx[model] = grown
+            used += delta
+        return ctx
+
+    ctxs = None
+    while ctxs is None:
+        ctxs = pack()
+        if ctxs is not None:
+            break
+        pending = [model for model in models if types[model] != KV_LADDER[-1]]
+        if not pending:
+            return None
+        model = max(
+            pending,
+            key=lambda item: item.kv_bytes(min(item.target_ctx, min_ctx), KV_TYPE_BYTES[types[item]]),
+        )
+        types[model] = KV_LADDER[KV_LADDER.index(types[model]) + 1]
+
+    improved = True
+    while improved:
+        improved = False
+        for model in models:
+            if ctxs[model] >= model.target_ctx or types[model] == KV_LADDER[-1]:
+                continue
+            previous = types[model]
+            types[model] = KV_LADDER[KV_LADDER.index(previous) + 1]
+            trial = pack()
+            if trial and trial[model] > ctxs[model]:
+                ctxs = trial
+                improved = True
+                break
+            types[model] = previous
+    for model in models:
+        model.kv_type = types[model]
+    return ctxs
+
+
+def assign(models, gpus, overhead, kv_bytes, min_ctx):
+    """Largest weights first. Each model takes the GPU that can give it the most context."""
+    placed = {gpu.device: [] for gpu in gpus}
+    unassigned = []
+    by_device = {gpu.device: gpu for gpu in gpus}
+    for model in sorted(models, key=lambda item: item.file_size, reverse=True):
+        best = None
+        for gpu in gpus:
+            before = allocate(placed[gpu.device], gpu.usable, overhead, kv_bytes, min_ctx) or {}
+            trial = placed[gpu.device] + [model]
+            ctxs = allocate(trial, gpu.usable, overhead, kv_bytes, min_ctx)
+            if ctxs is None:
+                continue
+            achieved = ctxs[model]
+            # Do not knock a model off its trained context so a smaller one can
+            # share the heap, if any other card can still hold the newcomer.
+            keeps_full = all(
+                ctxs[old] >= old.target_ctx
+                for old in before
+                if before[old] >= old.target_ctx
+            )
+            # Do not shrink a large model already on this card so a small one
+            # can share it, when another card can still take the newcomer.
+            big = [
+                ctxs[old] for old in before
+                if old.file_size > 8 * 1024 ** 3
+            ]
+            big_ctx = min(big) if big else 10 ** 12
+            rank = (big_ctx, keeps_full, achieved, -gpu.total_mib)
+            if best is None or rank > best[0]:
+                best = (rank, gpu.device)
+        if best is None:
+            unassigned.append(model)
+        else:
+            placed[best[1]].append(model)
+    plan = []
+    for gpu in gpus:
+        group = placed[gpu.device]
+        ctxs = allocate(group, gpu.usable, overhead, kv_bytes, min_ctx) or {}
+        for model in group:
+            plan.append((model, gpu, ctxs[model]))
+    return plan, unassigned, by_device
+
+
+def parse_preset(path):
+    sections = {}
+    order = []
+    current = None
+    if not path.is_file():
+        return sections, order
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if line.startswith("[") and line.endswith("]") and len(line) > 2:
+            current = line[1:-1].strip()
+            if current not in sections:
+                order.append(current)
+                sections[current] = []
+            continue
+        if current is None:
+            continue
+        sections[current].append(raw)
+    return sections, order
+
+
+def section_value(lines, key):
+    prefix = key.lower()
+    for raw in lines:
+        body = raw.split(";", 1)[0].split("#", 1)[0]
+        if "=" not in body:
+            continue
+        name, value = body.split("=", 1)
+        if name.strip().lower() == prefix:
+            return value.strip()
+    return None
+
+
+def kv_element_bytes(sections, order):
+    """Honor cache-type-k/v if the preset already sets them. Default is f16."""
+    types = []
+    search = []
+    if "*" in sections:
+        search.append(sections["*"])
+    for name in order:
+        if name != "*":
+            search.append(sections[name])
+    for lines in search:
+        for key in ("cache-type-k", "cache-type-v"):
+            value = section_value(lines, key)
+            if value:
+                types.append(value.lower())
+    if not types:
+        return KV_F16, "f16"
+    unknown = [name for name in types if name not in KV_TYPE_BYTES]
+    if unknown:
+        print(
+            f"warning: unknown cache type {unknown[0]!r}; estimating KV as f16",
+            file=sys.stderr,
+        )
+        return KV_F16, "f16"
+    # K and V are similar; use the larger so the reservation is not short.
+    chosen = max(types, key=lambda name: KV_TYPE_BYTES[name])
+    return KV_TYPE_BYTES[chosen], chosen
+
+
+def key_name(raw):
+    body = raw.split(";", 1)[0].split("#", 1)[0]
+    if "=" not in body:
+        return ""
+    return body.split("=", 1)[0].strip().lower()
+
+
+def upsert(lines, key, value):
+    replaced = False
+    updated = []
+    for raw in lines:
+        if key_name(raw) == key:
+            if not replaced:
+                updated.append(f"{key} = {value}")
+                replaced = True
+            continue
+        updated.append(raw)
+    if not replaced:
+        updated.append(f"{key} = {value}")
+    return updated
+
+
+def drop_key(lines, key):
+    return [raw for raw in lines if key_name(raw) != key]
+
+
+def cache_ram_mib(model, ctx, parallel):
+    """MiB of RAM prompt cache for `parallel` full slots of this model."""
+    width = KV_TYPE_BYTES[getattr(model, "kv_type", "f16")]
+    slot = model.kv_bytes(ctx, width) + model.fixed_state
+    total = parallel * slot * SLOT_RESERVE
+    return max(1, math.ceil(total / (1024 * 1024)))
+
+
+def apply_spec(lines, model, draft_n):
+    if draft_n > 0 and model.nextn_layers > 0:
+        lines = upsert(lines, "spec-type", "draft-mtp")
+        lines = upsert(lines, "spec-draft-n-max", str(draft_n))
+    else:
+        lines = drop_key(lines, "spec-type")
+        lines = drop_key(lines, "spec-draft-n-max")
+    return lines
+
+
+def write_preset(path, sections, order, assignments, unassigned, draft_n, parallel):
+    by_id = {model.id: (gpu, ctx) for model, gpu, ctx in assignments}
+    unassigned_ids = {model.id for model in unassigned}
+    known = set(by_id) | unassigned_ids
+    for model_id in sorted(known):
+        if model_id not in sections:
+            sections[model_id] = []
+            order.append(model_id)
+    blocks = []
+    if "*" in sections:
+        body = "\n".join(sections["*"]).strip()
+        blocks.append("[*]" + (f"\n{body}" if body else ""))
+    for name in order:
+        if name == "*" or name not in known:
+            if name == "*":
+                continue
+            # Keep hand-written sections (HF repo ids, extra presets).
+            if name not in sections:
+                continue
+            body = "\n".join(sections[name]).rstrip()
+            blocks.append(f"[{name}]" + (f"\n{body}\n" if body else "\n"))
+            continue
+        lines = list(sections.get(name, []))
+        if name in by_id:
+            gpu, ctx = by_id[name]
+            model = next(item for item, placed, _ctx in assignments if item.id == name)
+            lines = upsert(lines, "device", gpu.device)
+            lines = upsert(lines, "ctx-size", str(ctx))
+            lines = upsert(lines, "gpu-layers", "99")
+            lines = upsert(lines, "fit", "off")
+            lines = upsert(lines, "cache-type-k", getattr(model, "kv_type", "f16"))
+            lines = upsert(lines, "cache-type-v", getattr(model, "kv_type", "f16"))
+            lines = upsert(lines, "parallel", str(parallel))
+            lines = upsert(lines, "cache-ram", str(cache_ram_mib(model, ctx, parallel)))
+            lines = upsert(lines, "load-on-startup", "1")
+            # This model does not emit EOS. Without a cap, Pi's max_tokens
+            # default is the whole context and the request never completes.
+            if model.id == "rp_f16":
+                lines = upsert(lines, "n-predict", "1024")
+        else:
+            model = next(item for item in unassigned if item.id == name)
+            lines = upsert(lines, "device", "none")
+            lines = upsert(lines, "ctx-size", str(model.target_ctx))
+            lines = drop_key(lines, "load-on-startup")
+        lines = apply_spec(lines, model, draft_n)
+        body = "\n".join(lines).strip()
+        blocks.append(f"[{name}]\n{body}\n")
+    text = "\n".join(block.rstrip() for block in blocks if block.strip()).rstrip() + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(text)
+    temporary.replace(path)
+
+
+def gib(num):
+    return num / (1024 ** 3)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--models-dir",
+        type=Path,
+        default=Path("/mnt/data/ai_models"),
+    )
+    parser.add_argument(
+        "--preset",
+        type=Path,
+        default=Path("/home/sid/projects/pi/presets.ini"),
+    )
+    parser.add_argument("--llama-server", default="llama-server")
+    parser.add_argument(
+        "--margin-mib",
+        type=int,
+        default=1024,
+        help="VRAM left unused on each GPU (driver, display, fragmentation)",
+    )
+    parser.add_argument(
+        "--overhead-mib",
+        type=int,
+        default=768,
+        help="per-model compute-buffer reserve, in addition to weights and KV",
+    )
+    parser.add_argument(
+        "--min-ctx",
+        type=int,
+        default=2048,
+        help="minimum context a placement must still be able to hold",
+    )
+    parser.add_argument(
+        "--spec-draft-n-max",
+        type=int,
+        default=4,
+        help="draft depth written for models with nextn_predict_layers; 0 disables MTP",
+    )
+    parser.add_argument(
+        "--parallel",
+        type=int,
+        default=4,
+        help="slots per model; cache-ram is sized for this many full contexts",
+    )
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    if not args.models_dir.is_dir():
+        die(f"models dir not found: {args.models_dir}")
+    if args.margin_mib < 0 or args.overhead_mib < 0 or args.min_ctx < 0 or args.spec_draft_n_max < 0:
+        die("margin, overhead, min-ctx, and spec-draft-n-max must be >= 0")
+    if args.parallel < 1:
+        die("parallel must be >= 1")
+
+    gpus = list_gpus(args.llama_server, args.margin_mib)
+    models = discover_models(args.models_dir)
+    if not models:
+        die(f"no GGUF models in {args.models_dir}")
+
+    sections, order = parse_preset(args.preset)
+    kv_bytes, kv_name = kv_element_bytes(sections, order)
+    overhead = args.overhead_mib * 1024 * 1024
+    plan, unassigned, _by_device = assign(models, gpus, overhead, kv_bytes, args.min_ctx)
+
+    print(f"KV estimate: {kv_name} ({kv_bytes:g} B/element)")
+    print(f"reserve: {args.margin_mib} MiB GPU margin + {args.overhead_mib} MiB per model")
+    print()
+    print(f"{'device':<10} {'budget':>10}  {'model':<44} {'ctx':>8} {'target':>8}  reserved")
+    shown = set()
+    for gpu in gpus:
+        budget = f"{gib(gpu.budget):4.1f}G {gpu.budget_note}"
+        rows = [(model, ctx) for model, placed, ctx in plan if placed.device == gpu.device]
+        if not rows:
+            print(f"{gpu.device:<10} {budget:>10}  {'(empty)':<44}")
+            continue
+        for model, ctx in rows:
+            reserved = model.footprint(ctx, overhead, kv_bytes)
+            mtp = f"  mtp={args.spec_draft_n_max}" if model.nextn_layers else ""
+            kv = getattr(model, "kv_type", "f16")
+            cache = cache_ram_mib(model, ctx, args.parallel) / 1024
+            preload = " preload"
+            print(
+                f"{gpu.device:<10} {budget:>10}  {model.id:<44} "
+                f"{ctx:8d} {model.target_ctx:8d}  {gib(reserved):5.1f} GiB  kv={kv}  cache={cache:.1f}G{mtp}{preload}"
+            )
+            shown.add(model.id)
+    for model in unassigned:
+        print(
+            f"{'none':<10} {'':>8}  {model.id:<44} "
+            f"{'':>8} {model.target_ctx:8d}  weights {gib(model.file_size):.1f} GiB fit no GPU"
+        )
+    missing = [model.id for model in models if model.id not in shown and model not in unassigned]
+    if missing:
+        print("warning: not reported: " + ", ".join(missing), file=sys.stderr)
+
+    if args.dry_run:
+        print(f"\ndry-run: {args.preset} not written")
+        return
+
+    write_preset(args.preset, sections, order, plan, unassigned, args.spec_draft_n_max, args.parallel)
+    print(f"\nwrote {args.preset}")
+
+
+if __name__ == "__main__":
+    main()
