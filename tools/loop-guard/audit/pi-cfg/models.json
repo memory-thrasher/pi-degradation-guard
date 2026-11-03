@@ -1,0 +1,24 @@
+{
+  "providers": {
+    "llama.cpp": {
+      "models": [
+        {
+          "id": "gemma-4-26B-A4B-it-UD-Q6_K",
+          "name": "gemma-4-26B-A4B-it-UD-Q6_K",
+          "api": "openai-completions",
+          "contextWindow": 262144,
+          "maxTokens": 49152,
+          "input": [
+            "text"
+          ],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  }
+}

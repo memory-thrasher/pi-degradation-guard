@@ -1,0 +1,165 @@
+# Loop state — loop-guard plan audit
+
+(02 Part 4: loop state lives on disk, not in context.)
+
+## Mandate (verbatim, owner)
+
+- "I lean toward auto-kill, but doing so in an external daemon is messy. This
+  belongs in the pi harness itself. Scan pi's official github repo for defect
+  reports or open PRs or forks that relate to this issue." (2026-11-02)
+- "Yes but we use our battle-tested development practice. Create an
+  implementation plan." (2026-11-02)
+- "audit the plan using the audit loop as documented in memory." (2026-11-02)
+
+## Object under audit
+
+`plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md`, version v1,
+git commit `18f84a1` (baseline: reviewers read this commit's text).
+
+## Loop protocol (per 03 + 2026-10-06 calibration in memory)
+
+round = audit → adjudicate → apply → re-audit until clean → oracle.
+Findings: short-circuit (adjudicate, apply, commit, re-audit; NO oracle yet).
+Loop terminates on: **zero high-severity findings in a full round, followed by
+one rotated-lens round that is also clean** (two consecutive clean rounds,
+different lenses). First clean pass is NOT done.
+Orchestrator adjudicates; lane findings are testimony, not verdict; every
+consequential claim re-verified by the orchestrator (10).
+Every fold gets next-round verification as adversarial as the original review.
+Ruling application = one version increment + whole-document consistency sweep
+(02 Part 1).
+
+## Families / lanes (round 1)
+
+| lane | lens | family | model |
+|---|---|---|---|
+| P1 | cold-read implementer | A | llama.cpp/Qwen3.8-27B-Q4_K_M |
+| P2 | data-claim auditor (E1–E10 classification) | A | llama.cpp/Qwen3.8-27B-Q4_K_M |
+| P3 | mechanism & consistency | A | llama.cpp/Qwen3.8-27B-Q4_K_M |
+| P4 | test / re-run / operations | B (mandatory) | llama.cpp/gemma-4-26B-A4B-it-UD-Q6_K |
+
+Note: family B is local Gemma (no external egress in this environment; the
+default claude family is unusable here — standing rule 2026-10-17/18).
+
+## Open owner decisions (confirm-me, plan §13)
+
+- D-b: R4 (stop=length thinking-burn) as a strong/acting rule — pending.
+- D-c: guard loads in the interactive session too — pending.
+- Gate order: shadow → abort → handoff, owner-promoted — pending.
+
+## Round log
+
+| round | date (UTC) | lanes ok | findings (h/m/l) | adjudication file | outcome |
+|---|---|---|---|---|---|
+| 1 | 2026-11-03 02:39–02:59 | P4 only (P1–P3 infra-killed) | P4: 0h/3m/0 → all applied | `tools/loop-guard/audit/round1-findings.md` | rulings applied → v1.1 (commit `dd16030`) |
+| 2 | 2026-11-03 16:44–21:28 UTC | P4 ok; P1–P3 timeout-killed (slow Q4) | P4: 0h/2m/0 → adjudicated; P1–P3: in flight, RESUMING (resume-round2.sh) | `tools/loop-guard/audit/round2-findings.md` (pending) | partial — completion pending |
+| 3 | (pending) | | | | |
+
+## Round 1 adjudication (orchestrator)
+
+- P4 (Gemma): 3×med, all CONFIRMED against plan text and detect.py semantics:
+  - F1 (r4-only fixture missing) → **applied D-f**, deeper than the lane
+    stated: detect.py's verdict is R1∨R2∨R5 (R4 report-only), so a pure-R4
+    turn is also the expected-DEGENERATE case the old oracle could not
+    express. No real pure-R4 turn in corpus (full scan); fixture synthesized
+    from real Gemma turn b2696637 (truncated to 7,962 chars; detect.py: CLEAN
+    + R4 reported; secret-scan 0 hits). Banked:
+    `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`.
+  - F2 (mode change ≠ live) → **applied D-g** (§3.4 invariant; live
+    intervention = subagent_interrupt/watchdog).
+  - F3 (§7 no failure tree) → **applied D-h** (§7 item 6).
+  - Plus D-i: E6 pi 1.4.0 → 1.5.0 (verified `pi --version`; cited surface
+    present in 1.5.0).
+- P1–P3 (Q4): failed-transient, NO review value. Root cause: external Q4
+  unload/respawn cycle on the router — API-path `stopping model instance`
+  log lines (6× in the 06:52-start router run: 219s/1559s/2385s/2730s/3029s/
+  4461s, each followed by respawn ~2–4 min later; pattern also present in the
+  pre-02:39 run that killed round 1). Caller NOT identified: not our tools,
+  not pool-coordinator Go code (no /models/unload calls), not cron, not the
+  two systemd timers, not the router's LRU-eviction path (would log
+  "evicting idle LRU") nor its reload path (would log "(reload) unloading").
+  The router (launched ~06:52 UTC, NOT via llama.sh — llama.pid unchanged
+  since 2026-10-30) is otherwise healthy; Drive/Gemma never touched.
+- v1.1 committed: `dd16030` (plan amendments + banked fixture).
+
+## Round 2 launch record (orchestrator)
+
+- Runner: `tools/loop-guard/audit/run-round2.sh` (POSIX sh, syntax-checked).
+  P4 first (Gemma; satisfies second-family gate in shared round-2 dir), then
+  P1→P2→P3 sequential on Q4 with probe-before (4×, 60s) and
+  retry-after-"model is not loaded" (90s, ≤2 extra) policy. Probe doubles as
+  the router's on-demand wake-up call.
+- Diff under review: v1→v1.1 (`18f84a1..dd16030`) — the folds; worktree holds
+  the full v1.1 doc. `--previous` = round1-findings.md (lanes verify folds,
+  do not repeat).
+- Same role files (rotation comes after the clean round, per protocol).
+- Infrastructure note: if Q4 keeps cycling, P1–P3 may come back
+  infra-blocked; that is reported as infra, not reviewed.
+
+## Round 2 outcome (2026-11-03, run 16:44–21:28 UTC, 276 min)
+
+- **P4 (Gemma): ok — 2 new med findings** (not repeats), both adjudicated
+  (see round2-findings.md): A1.2 lacks a degenerate-turn requirement (false-
+  clean surface: "any degenerate lane" is vacuous if none appears); no
+  verdict-precedence rule between loop-guard and watchdog on conflict.
+- **P1/P2/P3: failed-transient — NOT 400s.** Each lane ran full 1800s × 3
+  attempts, killed mid-work (all were actively reviewing; Q4 per-turn latency
+  ~10× Gemma's under the external cycling). They completed deep verification
+  work before the kills, incl. two independent discoveries (P1-retry2, P3):
+  **subagent lanes launch with `--no-extensions`** (pi-interactive-subagents
+  `buildChildExtensionArgs`: `--no-extensions` + only explicitly configured
+  `--extension` paths; live config lists ONLY the llama provider extension).
+  ORCHESTRATOR-VERIFIED (2026-11-03) in the installed package source:
+  `subagents/index.ts:928,964-973` +
+  `~/.pi/agent/extensions/pi-interactive-subagents/config.json`.
+  ⇒ plan §3.1's "auto-loaded in every pi process" is WRONG for subagent lanes:
+  the guard as planned would be silently absent in the very lanes it must
+  protect. **HIGH — will be applied in the same v-next increment as the other
+  round-2 findings** (single version increment per ruling batch).
+- **Process observation (sampling variance):** P4 attempt-1 (discarded by the
+  runner bug below) was a CLEAN review; the retained P4 run has 2 med
+  findings. Same lane, same brief, back-to-back: different samples. The loop's
+  termination criterion is zero-HIGH per round, which is robust to med-level
+  sampling variance; it also justifies the two-clean-rounds rule over one.
+
+## Runner bugs (verified by run subagent + re-verified by orchestrator)
+
+- **B1** (audit-run.sh:137 vs :173): initial launch wrote `out/P1.exit`,
+  verify_lane checked `out/P1.txt.exit` (=$out.exit with $out=P1.txt) →
+  attempt-1 exit codes were never visible → every lane was force-retried;
+  the session-recovery fallback was unreachable on attempt 1. All "ok" results
+  to date are RETRY runs. FIXED: launch block now writes
+  `$RUN_DIR/out/${lane}.txt.exit`; manifest reader updated to match.
+- **B2** (set -e in lane subshell): a 124/137 from `timeout` killed the
+  subshell before `echo $? > …exit` → no exit files for timeout-killed
+  attempts (forensics lost). FIXED: `ec=0; timeout … || ec=$?; echo "$ec"` in
+  both launch blocks. Functional test: 124 and 0 both captured under
+  `set -euo pipefail`. (bash -n green; script is bash per shebang.)
+
+## Round 2 completion (in flight)
+
+- `tools/loop-guard/audit/resume-round2.sh` (POSIX sh, syntax-checked):
+  resumes P1 (from P1-retry2, 24 asst msgs), P2 (from P2-retry2, 41 asst,
+  was "checking remaining cross-references"), P3 (from P3, 20 asst/33 tools)
+  via `pi --session <path> --print <fixed continuation prompt>` — 3600s each,
+  sequential, probe-before. No completed work redone.
+- Adjudication of P1–P3 reports + the --no-extensions HIGH + P4's 2 med →
+  ONE v-next increment (v1.2) with whole-document sweep, then round 3
+  re-audits v1.2 (first clean-round candidate).
+
+## Banked / applied rulings
+
+(none yet)
+
+## Round 1 launch record (orchestrator)
+
+- Launched: 2026-11-03 ~02:10 UTC, via one orchestrating subagent.
+- Sequence: P4 (Gemma, free) first; then P1, P2, P3 (Q4) SEQUENTIAL to limit
+  contention with owner's active Q4 lanes (7b9413c0, 210cbf42).
+- Network recipe (sandbox → router): `env -u no_proxy -u NO_PROXY
+  NODE_OPTIONS=--use-env-proxy` (routes via socat 3128 forwarder).
+- Lane config: `tools/loop-guard/audit/pi-cfg` (auth base URL fixed to
+  http://127.0.0.1:8000 — the k2-loop-test copy had stale :8095; that stale
+  URL is the 00:44 smoke failure root cause, NOT router saturation).
+- Rounds: `--round 1b` (P4), `--round 1a` (P1,P2,P3).
+- Baseline commit under audit: 18f84a1.
