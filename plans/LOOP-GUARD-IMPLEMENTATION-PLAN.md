@@ -1,6 +1,10 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1 — 2026-11-02. Plan of record (authoritative copy: this file).
+v1.1 — 2026-11-03. Plan of record (authoritative copy: this file).
+Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
+complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
+by an external Q4 unload/respawn cycle on the router (infrastructure, not
+review failure) — re-run in round 2. See `tools/loop-guard/audit/loop-state.md`.
 Supersedes the external-daemon kill path in `plans/WATCHDOG-AUTO-KILL-PLAN.md`
 (the daemon stays as process-level **backstop**, see §10).
 
@@ -9,10 +13,13 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ---
 
-## Status (2026-11-02)
+## Status (2026-11-03)
 
-**PLAN v1 — awaiting plan audit / owner confirm-me flags (§13).**
-No code exists. No lane config changes in this plan.
+**PLAN v1.1 — round-1 audit complete (P4: 3×med, applied); round 2 in progress**
+(Q4 lane re-run after infrastructure interruption + rotated-lens re-verification).
+No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
+is the only artifact). No lane config changes in this plan. Owner confirm-me
+flags (§13) still open.
 
 ---
 
@@ -32,7 +39,7 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 | E3 | K2 production loops: stuck-state thinking (90–166k ctx) + action loop (same grep ~935×, ws06) | tuning log entries 8–11 |
 | E4 | detect.py (deterministic, no LLM) verdicts all of the above DEGENERATE and the 16h/240k clean lane `e8a0bdcc` CLEAN | `tools/k2-loop-test/detect.py` + runs |
 | E5 | Thresholds calibrated: real loops 10–50× attractor repetition; legitimate hard-suite h3 deliberation peaked at 4× → R1 threshold 5 separates cleanly | detect.py docstring |
-| E6 | pi 1.4.0 extension API has everything needed: `turn_end` (event.message/toolResults/outcome), `message_start/update/end`, `tool_execution_end`, `ctx.abort()`, `ctx.newSession()`, official `handoff.ts` example (fresh session + generated prompt) | local `docs/extensions.md`, `examples/extensions/` |
+| E6 | pi extension API has everything needed: `turn_end` (event.message/toolResults/outcome), `message_start/update/end`, `tool_execution_end`, `ctx.abort()`, `ctx.newSession()`, official `handoff.ts` example (fresh session + generated prompt). Active install is pi **1.5.0** (verified `pi --version` 2026-11-03; v1 said 1.4.0 — the cited surface verified present in 1.5.0) | local `docs/extensions.md`, `examples/extensions/` |
 | E7 | Upstream stance: content-filtering belongs in extensions (PR #10829 "demonstrate durable filtering of degenerate output"; no core hook added); upstream maintainers run such guards privately (issue #10017: "an extension guard that aborts a degenerate run mid-stream") | GitHub scan |
 | E8 | Known API gap: `tool_call`/`tool_result` do NOT fire for truncation-failed calls → observe via `tool_execution_end` | issue #9561 |
 | E9 | Residual class no in-process code can catch: wedged provider stream hangs the loop forever, Escape doesn't cancel (open upstream #8331) + dead processes → watchdog backstop | issue #8331 |
@@ -120,6 +127,12 @@ Action ladder invariants (process standards 04/11):
 - **no self-amplification**: guard never queues a follow-up that could itself
   degenerate; handoff prompt is fixed template + evidence, no free generation
   of instructions (E10 lesson).
+- **mode-change applicability** (round-1 finding, applied v1.1): pi extensions
+  load at session start, so a `mode` edit applies to NEW sessions only — a lane
+  already running keeps its start-time mode. Operator expectation trap: flipping
+  shadow→abort to stop a live degenerate lane does nothing to that lane.
+  Immediate intervention on a running lane = manual interrupt
+  (`subagent_interrupt` / the watchdog), independent of mode.
 
 ### 3.5 Logging and artifacts
 
@@ -136,7 +149,8 @@ Waves open on the previous wave's banked outputs (02). Briefs: mandate / file
 set / oracle per workstream.
 
 **Wave 0 — probes (no production code)**
-- WS0 `probe-events`: pin exact event shapes on pi 1.4.0 (checklist: "a
+- WS0 `probe-events`: pin exact event shapes on the active pi install,
+  1.5.0 (v1 said 1.4.0; the cited surface is present in both) (checklist: "a
   primitive's actual operation granularity was verified before the design
   relied on it").
   - Files: `tools/loop-guard/probe-events.ts` (tiny throwaway extension that
@@ -148,11 +162,24 @@ set / oracle per workstream.
     Design decisions D-a/D-b below close on this evidence.
 - WS1 `port-detector`: TS port of detect.py (pure module, no pi imports).
   - Files: `~/.pi/agent/extensions/loop-guard/detector.ts`,
-    `tools/loop-guard/diff-test.sh`, `tools/loop-guard/fixtures/` (5 files:
+    `tools/loop-guard/diff-test.sh`, `tools/loop-guard/fixtures/` (6 files:
     `c8194a23` degenerate turns, `69084ed1` sweep turn, ws06 action-loop
-    excerpt, `e8a0bdcc` clean excerpt, hard-suite h3 deliberation borderline).
-  - Oracle: **differential test** — for every fixture, `detect.py` verdict ==
-    TS detector verdict AND rule hits match. (A clean result from an
+    excerpt, `e8a0bdcc` clean excerpt, hard-suite h3 deliberation borderline,
+    `r4-only-b2696637` — pure-R4 turn, banked at v1.1: real Gemma turn from
+    lane b2696637 (2026-10-30, pool-coordinator project) with thinking
+    truncated to 7,962 chars so R4 is the ONLY strong rule (R1 max repeat 3 <
+    5; R2 needs > 8000 chars and the fixture's only other assistant turn
+    carries a tool call; text = 0; stopReason = length). detect.py on it:
+    VERDICT CLEAN, R4 burn reported (R4 is report-only in detect.py) — this is
+    the expected-DEGENERATE case below. Secret-scanned: 0 hits.
+  - Oracle: **differential test** — for every fixture, TS detector verdict ==
+    expected verdict, where expected = detect.py's verdict **with the
+    documented R4 promotion applied** (upgrades to DEGENERATE iff R4 fired and
+    detect.py's R1∨R2∨R5 set did not already make it DEGENERATE); AND the
+    per-rule hit set (R1/R2/R4/R5, incl. which rules counted toward the
+    verdict) matches between detect.py and the TS port. The r4-only fixture is
+    the pin: it catches a port that detects R4 but drops it from the verdict
+    OR — invisible on any R1-bearing fixture. (A clean result from an
     unverified detector is evidence of nothing — 10.)
 
 **Wave 1 — shadow extension (banked = acceptance A1)**
@@ -177,7 +204,8 @@ set / oracle per workstream.
 ## 5. Acceptance tests (falsifiable)
 
 - **A1 shadow correctness** (Wave 1 bank):
-  1. Differential test green on all 5 fixtures (incl. borderline h3 = CLEAN).
+  1. Differential test green on all 6 fixtures (incl. borderline h3 = CLEAN,
+     and r4-only = DEGENERATE-by-promotion where detect.py itself says CLEAN).
   2. ≥ 3 real lanes run under shadow (mix of worker/review); log shows correct
      verdicts per lane (CLEAN lanes CLEAN; any degenerate lane flagged with the
      right rule); **zero actions, zero latency perturbation observable**
@@ -214,6 +242,23 @@ set / oracle per workstream.
 4. **Owner gate 2**: promote to `handoff`. A3 run.
 5. Watchdog remains enabled as backstop (E9). Daemon kill plan remains filed,
    demoted to "backstop-of-the-backstop".
+6. **Failure tree** (round-1 finding, applied v1.1): any A-test failure STOPS
+   the rollout — no promotion past a failed gate; root-cause written up before
+   any retry.
+   - A1.1 red on a rule the port claims to share with detect.py → port bug;
+     fix `detector.ts`, re-run A1.1 from scratch.
+   - A1.1 red on r4-only (verdict stays CLEAN) → the promotion is missing from
+     the verdict OR: D-f regression, wave failure until fixed.
+   - A1.2 false positive on a CLEAN lane → wave failure: roll back to shadow
+     (or disable), threshold review against E5, no promotion.
+   - A1.3 kill-test failure (broken detector crashes/slowes the lane) → wave
+     failure: fail-open wiring is the guard's core contract.
+   - A2 bait does not reproduce → A2 is **inconclusive** (not a pass, per §9);
+     re-bait once with a different prompt shape; if still no reproduction,
+     report honestly (14) and hold the abort gate.
+   - A2 clean-control false positive → wave failure (as A1.2).
+   - A3 fresh lane re-degenerates on the handoff → model fact, recorded; the
+     guard must still cut it (§5 A3.1) — if it doesn't, that IS the bug.
 
 ## 8. Rollback
 
@@ -266,6 +311,10 @@ extensions.
 | D-c: guard applies to the interactive parent session too (not just lanes) | consistency; a degenerate parent is the worst case to be unguarded | **yes — confirm** |
 | D-d: handoff prompt = fixed template + evidence, no free generation | E10 (self-amplification) | no |
 | D-e: watchdog stays enabled throughout | E9 residual class | no (owner already ruled) |
+| D-f: r4-only 6th fixture + promotion-aware diff oracle (round-1 P4 finding) | a port that detects R4 but drops it from the verdict OR is invisible to a plain verdict-match on R1-bearing fixtures; no real pure-R4 turn existed in the corpus (scanned all sessions), so the fixture is a real Gemma turn truncated below R2's 8000 threshold | no (process-side; visible in §5) |
+| D-g: mode-change applicability note (§3.4) | operator flips mode expecting a live cut; pi extensions load at session start; real live intervention = manual interrupt | no (documents harness fact + names the working path) |
+| D-h: §7 failure tree | rollout had happy path only; an operator at a failed gate had no documented response | no |
+| D-i: E6 version drift 1.4.0 → 1.5.0 | active install bumped; cited surface verified present in 1.5.0; re-verify on any future bump (§6) | no |
 
 ## 13. confirm-me flags (owner)
 
