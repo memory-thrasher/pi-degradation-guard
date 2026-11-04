@@ -172,15 +172,29 @@ default claude family is unusable here — standing rule 2026-10-17/18).
 - Applied → **v1.3, commit `a7d04c0`**. Adjudication record:
   `tools/loop-guard/audit/round3-findings.md`.
 
-## Round 4 (rotated-lens round — launching)
+## Round 4 (DONE — rotated-lens pass, ~17:15–20:20 UTC, 182 min) — NOT clean
 
-- Per process-standards 03 ("rotated or reframed lenses … also comes back
-  clean"; "first clean pass is not done"): rotate the lens↔model assignment —
-  P1 (cold-read, highest-yield lens) → Gemma; P2 (data-claims) → Qwen;
-  P3/P4 keep lenses (Gemma). Family gate: P2 (Qwen) ok + any Gemma ok.
-- Diff under review: `2bc281a..a7d04c0` (v1.2→v1.3 folds).
-- If this round comes back zero crit/high → plan audit terminates → oracle
-  (written acceptance summary + final report to owner).
+- P4 (Gemma): 2 med (1 applied, 1 rejected). P3 (Gemma): 1 med (applied).
+  P1 (Gemma): 2h+4m reported → 0h/2m/4l post-adjudication (one high
+  downgraded, one rejected). P2 (Qwen): **failed-transient** — external Q4
+  unloader cycled the instance MID-RUN (all probes passed; 3 attempts +
+  400 model-not-loaded). Second family did not complete → round does not
+  count (03: loop stops, does not proceed single-family).
+- Post-adjudication tally: 0h, 6 med + 4 low applied as **D-q**, 1 med
+  rejected. → **v1.4, commit `c143090`**. Record:
+  `tools/loop-guard/audit/round4-findings.md`.
+- Convergence check: R2 1c/1h/8m/3l → R3 6m → R4 (post-adj) 0h/6m+4l,
+  all wording/clarity class. The doc is stabilizing.
+
+## Round 5 (launching — re-audit of v1.4)
+
+- Stable mapping (round 3's, which worked): P2/P3/P4 on Gemma, P1
+  (cold-read) on Qwen LAST. Diff: `a7d04c0..c143090` (v1.3→v1.4 folds).
+- If round 5 = zero crit/high + family gate satisfied → clean full round
+  re-established → round 6 = rotated pass (P1→Gemma, P2→Qwen, P3/P4
+  Gemma) must ALSO be zero crit/high → then plan audit terminates → oracle.
+- Infra risk: the external Q4 unloader (owner's to pause if it is an active
+  experiment) is the only remaining threat to the Q4 lane.
 
 ## Banked / applied rulings
 
