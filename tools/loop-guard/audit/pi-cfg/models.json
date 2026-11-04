@@ -17,6 +17,13 @@
             "cacheRead": 0,
             "cacheWrite": 0
           }
+        },
+        {
+          "id": "Qwen3.8-27B-Q4_K_M",
+          "name": "Qwen3.8-27B-Q4_K_M",
+          "contextWindow": 131072,
+          "maxTokens": 49152,
+          "reasoning": true
         }
       ]
     }

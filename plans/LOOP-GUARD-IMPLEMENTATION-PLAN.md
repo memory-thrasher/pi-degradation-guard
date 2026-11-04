@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.7 — 2026-11-04. Plan of record (authoritative copy: this file).
+v1.8 — 2026-11-04. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -20,7 +20,7 @@ deliverable, downgraded to med; "undefined pickup convention" = misattributed
 §3.5 line, rejected as high); 7 med reported → 6 applied + 4 low applied,
 1 rejected (the §6 union rule already covers P4's own example); P2 (Qwen)
 infra-blocked again (external Q4 unloader, mid-run) — second family did not
-complete, so the round does NOT count. Applied as D-q. Round 5 (2026-11-04): P1 (Qwen) 3m+2l all applied; P2 (Gemma) 1 med REJECTED (third attack on the twice-verified 677 count) + E2 wording clarified to stop recurrence; P4 (Gemma) 1 med applied re-scoped (per-fixture expected rule hits pinned); P3 (Gemma) DEGENERATED 2/2 (thinking-burn attractor on the review-trailer text — finalization phase, same phase as E1/E2; burns cap-bounded at 49,152 output tokens — new live data point E13) → re-run on Qwen to complete the round. Zero high across all completed lanes. Applied as D-r. Round 5 complete: P3 re-run on Qwen ok (detect.py CLEAN on the fresh session — no degeneration recurrence; one mid-session `Request timed out` recovered to `stopReason=stop`); its 1 med (stale §9/§10 “verbatim/identical” wording vs the §3.4-pinned directive) applied as D-s. **Round 5 = clean full round (all 4 lanes reviewed, zero high, family gate satisfied).** Round 6 (final rotated pass, 2026-11-04): NOT clean — P2 (Qwen) infra-blocked at the PROBE (probe #1 succeeded, probe #2 failed → the runner's single-shot confirmation probe SKIPped with no retry — runner bug, fixed in the round-7 runner; Qwen healthy post-hoc); P1 (Gemma) reported 1h+3m → post-adjudication **0h**: high REJECTED (the plan names the registered guard command `/loop-guard-handoff` with its handler in §3.4; WS4 now states the registration explicitly) + 3 meds applied as exact-form pinning (cmd_key, result_hash, excerpt = text blocks only); P3 (Gemma) attempt 1 DEGENERATED — an **R5 action loop** 30× (new live data point E14; runner retry CLEAN); P4 clean. Applied as D-t. → v1.7. See `tools/loop-guard/audit/loop-state.md`.
+complete, so the round does NOT count. Applied as D-q. Round 5 (2026-11-04): P1 (Qwen) 3m+2l all applied; P2 (Gemma) 1 med REJECTED (third attack on the twice-verified 677 count) + E2 wording clarified to stop recurrence; P4 (Gemma) 1 med applied re-scoped (per-fixture expected rule hits pinned); P3 (Gemma) DEGENERATED 2/2 (thinking-burn attractor on the review-trailer text — finalization phase, same phase as E1/E2; burns cap-bounded at 49,152 output tokens — new live data point E13) → re-run on Qwen to complete the round. Zero high across all completed lanes. Applied as D-r. Round 5 complete: P3 re-run on Qwen ok (detect.py CLEAN on the fresh session — no degeneration recurrence; one mid-session `Request timed out` recovered to `stopReason=stop`); its 1 med (stale §9/§10 “verbatim/identical” wording vs the §3.4-pinned directive) applied as D-s. **Round 5 = clean full round (all 4 lanes reviewed, zero high, family gate satisfied).** Round 6 (final rotated pass, 2026-11-04): NOT clean — P2 (Qwen) infra-blocked at the PROBE (probe #1 succeeded, probe #2 failed → the runner's single-shot confirmation probe SKIPped with no retry — runner bug, fixed in the round-7 runner; Qwen healthy post-hoc); P1 (Gemma) reported 1h+3m → post-adjudication **0h**: high REJECTED (the plan names the registered guard command `/loop-guard-handoff` with its handler in §3.4; WS4 now states the registration explicitly) + 3 meds applied as exact-form pinning (cmd_key, result_hash, excerpt = text blocks only); P3 (Gemma) attempt 1 DEGENERATED — an **R5 action loop** 30× (new live data point E14; runner retry CLEAN); P4 clean. Applied as D-t. → v1.7. Round 7 (2026-11-04): P3 (Gemma) CLEAN. P1 (Gemma) reported 1h+2m+1l → **0h post-adjudication** (high → med per round-4 precedent; all applied as pinning: template constraints, signal format, R5 pairwise semantics, R4 units). P4 (Gemma) degenerated 3/3 (E13-shape thinking-burn — third live degeneration in the fleet). P2 (Qwen) OOM ×3 at decode — root cause: 3090Ti 96% full (Q4 21.5GB + Gemma 7MB), Q4 headroom ~1GB; audit config now caps Qwen context; owner-side `llama.sh` ctx shrink requested. Applied as D-u. → v1.8. See `tools/loop-guard/audit/loop-state.md`.
 Supersedes the external-daemon kill path in `plans/WATCHDOG-AUTO-KILL-PLAN.md`
 (the daemon stays as process-level **backstop**, see §10).
 
@@ -31,8 +31,8 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ## Status (2026-11-04)
 
-**PLAN v1.7 — round 6 (rotated pass) NOT clean: P2 (Qwen) infra-blocked at probe (runner probe-confirmation bug, now fixed); P1's reported high REJECTED on adjudication (0h post-adjudication); 3 med exact-form pinning + E14 applied as D-t**
-(round 7 = rotated pass over the v1.7 fold, diff `318d263..v1.7`; zero crit/high + family gate → plan audit terminates → oracle).
+**PLAN v1.8 — round 7 (rotated pass) NOT clean on both counts: P1 reported 1h → 0h post-adjudication (template constraints + format pinning applied as D-u); P2 (Qwen) OOM ×3 (3090Ti 96% full, Q4 headroom ~1GB — root-caused, config cap applied, owner `llama.sh` ctx shrink requested); P4 (Gemma) degenerated 3/3 (E13-shape, third live degeneration); P3 clean**
+(round 8 = rotated pass over the v1.8 fold, diff `351cd00..v1.8`; zero crit/high + family gate → plan audit terminates → oracle).
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
 is the only artifact). No lane config changes in this plan. Owner confirm-me
 flags (§13) still open.
@@ -113,8 +113,8 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 |---|---|---|---|
 | R1 | 30-char unit repeated inside ONE thinking block (>300 chars) | ≥ 5× | **strong** |
 | R2 | thinking > N chars, no tool call, visible text < 50 | N = 8000 | **strong** |
-| R4 | stopReason=length, thinking > 4000, text < 50 | — | **strong** (burn = the kill moment) |
-| R5 | consecutive (near-identical command key, ratio ≥ 0.85) with byte-identical tool results | run ≥ 5 | **strong** |
+| R4 | stopReason=length, thinking > 4000 chars, text < 50 chars (units = chars, detect.py measures thinking in chars; banked burn = 7,962 chars — round 7 P1-F4) | — | **strong** (burn = the kill moment) |
+| R5 | a run of ≥ 5 items, each item similar to its IMMEDIATE PREDECESSOR in the run (command-key ratio ≥ 0.85) with a byte-identical tool result to that predecessor — pairwise, not all-pairs (detect.py: `run += 1` if it matches prev, else `run = 1` — round 7 P1-F3) | run ≥ 5 | **strong** |
 | R3 | aborted thinking-only turn | — | report-only |
 
 `cmd_key`: bash → first pipeline segment [:120]; other tools →
@@ -212,8 +212,11 @@ Action ladder invariants (process standards 04/11):
 - `~/.pi/agent/extensions/loop-guard/loop-guard.log` — append-only JSONL:
   `{ts, pi_version, mode, session, event, verdict, rules:{R1..}, stats, action, detail}`.
 - `~/projects/pi/tools/k2-loop-test/loop-guard-signal.txt` — last-action
-  block (plain text; operator/orchestrator reads it after an incident — same
-  convention as the existing `watch-gemma-signal.txt`).
+  block (plain text, ≤ 8 lines: timestamp; lane/session id; fired rule +
+  trigger (e.g. `R1 attractor ×29`); verdict; mode; action taken (log /
+  abort / handoff); pointer to the state-file line — format pinned round 7
+  P1-F2; operator/orchestrator reads it after an incident — same convention
+  as the existing `watch-gemma-signal.txt`).
 - Detector is pure: `evaluate(sessionLines) → verdict` exported separately so
   the diff-test can drive it directly without a pi process.
 
@@ -310,7 +313,14 @@ set / oracle per workstream.
   loop-guard extension **registers the `/loop-guard-handoff` command**
   (command registration is part of WS4 — it is what makes the name available
   for `sendUserMessage` dispatch; §3.4 names it, WS4 builds it — round 6
-  P1-F1).
+  P1-F1). The template's surrounding text (greeting/framing around excerpt +
+  evidence + directive) is a WS4 deliverable (fixed, deterministic, no model
+  call) under two constraints (round 7 P1-F1): it must NOT direct the fresh
+  lane to continue the degenerate work (that would re-trigger the loop) and
+  it must identify the incident (lane/session id, rules fired, time). The
+  rule-hit evidence block = one line per fired rule: rule id + trigger (e.g.
+  `R1 attractor ×29`, `R5 run=30 cmd=bash:grep …`). A3's behavior oracle is
+  the check.
   - Oracle: A3 (degenerate lane recovers into a fresh session that ships a
     coherent wrap-up; fresh session id ≠ degenerate id — the standing rule,
     mechanized).
@@ -486,6 +496,7 @@ in scope).
 | D-r (v1.5): round-5 rulings — handoff row explicitly includes the `abort` row's behavior with the tool-loop rationale (P1-F1); WS0 probe's `/probe-handoff` handler pinned to call `ctx.newSession()` and record result/cwd/new-session-file (P1-F2); §3.3 pins `result_hash` = hash of detect.py's exact compared string, multi-call pairing = detect.py's last-toolCall pairing, `tool_execution_end` merge, INCREMENTAL evaluation + replay-parity unit test (P1-F3); handoff excerpt = last 2000 chars, tail (P1-F4); status heading date fixed (P1-F5); E2 wording clarifies 677 = parsed cycle-lines out of one JSONL line + 1,444 total occurrences (P2-R5: third attack on the twice-verified claim — rejected as med, low wording applied to stop recurrence); WS1 gains per-fixture expected rule hits + re-excerpt-on-miss (P4-R5 re-scoped from “missing fixtures” to “unpinned coverage”); E13 added (round-5 P3 degeneration, cap-bounded — live proof of the burn class and the cap's cost-bound) | round-5 reported 0h/5m/2l → 0h/5m applied (one re-scoped), 2l + 1 low-wording applied, 1m rejected; +1 degeneration data point (E13) | no |
 | D-s (v1.6): round-5 completion — P3 (Qwen re-run) med: §9/§10 said the handoff anti-loop line was “identical to” / “quoted verbatim” into the proven AGENTS.md rule, contradicting §3.4, which pins it as a distinct fixed directive TEXT that references the rule; §9/§10 softened to “fixed directive carrying the proven rule (text pinned in §3.4)” (P3-R5) | 1 med applied | no |
 | D-t (v1.7): round-6 rulings — WS4 now states the loop-guard extension REGISTERS `/loop-guard-handoff` (registration = part of WS4) (P1-F1: high REJECTED — §3.4 already names a registered guard command with its handler; the low one-line fix applied); §3.2 cmd_key exact form pinned inline (`name + ":" + json.dumps(args, sort_keys=True)[:120]`; bash prefix) (P1-F2); §3.3 result_hash exact expression pinned (iterate `content[]`, `txt += x.get("text", "")` — non-text items contribute "") (P1-F3); handoff excerpt pinned to `type:"text"` blocks only (thinking excluded) before the tail-2000 (P1-F4); E14 added (round-6 P3 attempt 1 = R5 action loop 30× — second P3 degeneration, first live action-loop in the fleet); runner probe-confirmation bug fixed in the round-7 runner (old logic: probe #1 success → single-shot confirmation probe #2 → transient failure → SKIP with no retry) | round-6 reported 1h/3m → 0h post-adjudication (1 rejected + low fix, 3 clarifications); +1 degeneration data point (E14); +1 runner bug fix | no |
+| D-u (v1.8): round-7 rulings — handoff template constraints pinned (framing must NOT direct continuation of the degenerate work; must identify the incident; rule-hit evidence = one line per rule: id + trigger) (P1-F1: high → MED per the round-4 precedent on the same finding class — the template is an owned WS4 deliverable with pinned properties, not an unforked blank; the two constraints close the one real hazard, continuation-inducing framing); signal-file last-action block format pinned (≤ 8 lines, field list) (P1-F2); R5 “consecutive” pinned as pairwise-vs-predecessor (detect.py's run counter), not all-pairs (P1-F3); R4 “4000” units pinned as chars (P1-F4); **infra**: Qwen lane OOM root-caused — 3090Ti 96% full (Q4 21.5GB + Gemma 7MB), ~1GB headroom, decode OOMs on long/heavy requests (round-7 P2: 3×, all after ~59 min of CLEAN work); audit pi-cfg now caps Qwen contextWindow 131072 / maxTokens 49152 (was uncapped 216320); owner-side definitive fix = shrink Q4's `--ctx-size` (e.g. 216320 → 131072) via `llama.sh` | round-7 reported 1h/2m/1l → 0h post-adjudication (1 high → med + constraint pinning, 2 med + 1 low applied); +1 infra root cause + config mitigation | no |
 
 ## 13. confirm-me flags (owner)
 
