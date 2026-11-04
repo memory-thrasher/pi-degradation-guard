@@ -1,4 +1,7 @@
-# Round 2 findings (adjudication record — to be folded into the v1.2 increment)
+# Round 2 findings (adjudication record)
+
+**ALL APPLIED — v1.2 (commit pending at time of this line).** Final tally:
+1×crit, 1×high, 8 distinct×med (9 lane-reported), 3×low.
 
 ## Lane P4 (Gemma, family B) — ok, 2 findings (both med), ADJUDICATED
 
