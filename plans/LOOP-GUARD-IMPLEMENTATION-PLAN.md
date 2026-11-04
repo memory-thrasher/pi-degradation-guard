@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.4 — 2026-11-04. Plan of record (authoritative copy: this file).
+v1.5 — 2026-11-04. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -20,8 +20,7 @@ deliverable, downgraded to med; "undefined pickup convention" = misattributed
 §3.5 line, rejected as high); 7 med reported → 6 applied + 4 low applied,
 1 rejected (the §6 union rule already covers P4's own example); P2 (Qwen)
 infra-blocked again (external Q4 unloader, mid-run) — second family did not
-complete, so the round does NOT count. Applied as D-q. See
-`tools/loop-guard/audit/loop-state.md`.
+complete, so the round does NOT count. Applied as D-q. Round 5 (2026-11-04): P1 (Qwen) 3m+2l all applied; P2 (Gemma) 1 med REJECTED (third attack on the twice-verified 677 count) + E2 wording clarified to stop recurrence; P4 (Gemma) 1 med applied re-scoped (per-fixture expected rule hits pinned); P3 (Gemma) DEGENERATED 2/2 (thinking-burn attractor on the review-trailer text — finalization phase, same phase as E1/E2; burns cap-bounded at 49,152 output tokens — new live data point E13) → re-run on Qwen to complete the round. Zero high across all completed lanes. Applied as D-r. See `tools/loop-guard/audit/loop-state.md`.
 Supersedes the external-daemon kill path in `plans/WATCHDOG-AUTO-KILL-PLAN.md`
 (the daemon stays as process-level **backstop**, see §10).
 
@@ -30,10 +29,10 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ---
 
-## Status (2026-11-03)
+## Status (2026-11-04)
 
-**PLAN v1.4 — round 4 (rotated pass) NOT clean: P2 (Qwen) infra-blocked mid-run (external Q4 unloader); 2 reported highs downgraded/rejected on adjudication; 6 med + 4 low applied as D-q**
-(round 5 = re-audit of v1.4 on the stable mapping; the clean-round + rotated-clean pair must then be re-established, then oracle).
+**PLAN v1.5 — round 5: 3/4 lanes complete, zero high, second-family gate satisfied; P3 (Gemma) degenerated 2/2 (E13) → re-running on Qwen to complete the round; round-5 rulings (P1 3m+2l, P4 med re-scoped, E2 wording) applied as D-r**
+(round 6 = rotated pass over the v1.5 fold; zero crit/high + family gate → plan audit terminates → oracle).
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
 is the only artifact). No lane config changes in this plan. Owner confirm-me
 flags (§13) still open.
@@ -52,7 +51,7 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 | # | fact | source |
 |---|---|---|
 | E1 | Gemma looped lane `c8194a23` (2026-10-31): one 735,498-char thinking turn, 212,884 output tokens, stop=length, ~59 min; second turn looped again; owner interrupted | session file |
-| E2 | Gemma worker lane `69084ed1` (2026-11-02): 677 "Wait, I'll check X / Safe." lines = same 8 real handlers cycled ~85×; source has exactly 10 handlers/20 log lines, so a genuine sweep is 8–20 lines | session file + source grep |
+| E2 | Gemma worker lane `69084ed1` (2026-11-02): 677 “Wait, I'll check X / Safe.” cycle-lines = same 8 real handlers cycled ~85×. (677 = cycle-lines parsed out of the degenerate thinking block, which is ONE JSONL line — line-based greps under/over-count by construction; total “Wait, I” phrase occurrences in the file = 1,444, verified round 3; round-2 lane parsed 682 cycle units. Claim verified twice, attacked thrice — rounds 2/3/5.) Source has exactly 10 handlers/20 log lines, so a genuine sweep is 8–20 lines | session file + source grep (verified ×2) |
 | E3 | K2 production loops: stuck-state thinking (~93–178k ctx across the three lanes: ~98k at stuck-gen start, 93–155k in the k2_loop captures, 178k action loop) + action loop (same grep ~935×, ws06) | tuning log entries 8–11 + session captures |
 | E4 | detect.py (deterministic, no LLM) verdicts all of the above DEGENERATE and the 16h/240k clean lane `e8a0bdcc` CLEAN | `tools/k2-loop-test/detect.py` + runs |
 | E5 | Thresholds calibrated: real loops 10–50× attractor repetition; legitimate hard-suite h3 deliberation peaked at 4× → R1 threshold 5 separates cleanly | detect.py docstring |
@@ -62,7 +61,8 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 | E9 | Residual class no in-process code can catch: wedged provider stream hangs the loop forever, Escape doesn't cancel (open upstream #8331) + dead processes → watchdog backstop | issue #8331 |
 | E10 | Docs warning to honor: "an unconditional `continue: true` is evaluated again after the next response and can create an endless loop" | local `docs/extensions.md` |
 | E11 | Lane spawn fact (orchestrator-verified 2026-11-03 in installed source + live config): subagent lanes launch with `--no-extensions` + an explicit `--extension` list only (`pi-interactive-subagents` `buildChildExtensionArgs`); the live `subagentExtensions` config lists ONLY the llama provider extension ⇒ a global auto-discovered extension is absent from every lane | supervisor source + `~/.pi/agent/extensions/pi-interactive-subagents/config.json` |
-| E12 | Session-control call context (installed 1.5.0 docs, orchestrator-verified): "Command handlers receive `ExtensionCommandContext` … with session control methods. These are only available in commands because they can deadlock if called from event handlers." `ctx.newSession()` is in that section; `ctx.abort()` is not | local `docs/extensions.md` (1.5.0) |
+| E12 | Session-control call context (installed 1.5.0 docs, orchestrator-verified): “Command handlers receive `ExtensionCommandContext` … with session control methods. These are only available in commands because they can deadlock if called from event handlers.” `ctx.newSession()` is in that section; `ctx.abort()` is not | local `docs/extensions.md` (1.5.0) |
+| E13 | Round-5 P3 (Gemma audit lane) degenerated 2/2 on 2026-11-04: thinking-burn attractor repeating the review-trailer text (`atus=clean count=0…`, `END-OF-REVIEW status=clean`) — a finalization-phase stuck state, the same phase as E1/E2. detect.py: attempt 1 `DEGENERATE` (R1 23×, R2 [155134], R4 [155134]); attempt 2 `DEGENERATE` (R1 20×, R2 [181213], R4 [181213]). Both burns cap-bounded at 49,152 output tokens (vs E1's 212,884) — the cap's cost-bounding claim observed live. Session files under `/home/sid/.local/share/agent-audit/pi/round-5/sessions/P3*/` | detect.py run 2026-11-04 |
 
 ## 2. Goals / non-goals
 
@@ -134,6 +134,25 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
 - **`turn_end`** (primary): full assistant message + toolResults + outcome are
   persisted; evaluate R1/R2/R4 on `event.message`, update R5 rolling deque of
   `(cmd_key, result_hash)` from `event.toolResults`.
+  - `result_hash` = hash of the SAME full concatenated text detect.py compares
+    (all content items of the toolResult message, `"".join(text)` — detect.py
+    compares `res == prev[1]` on that string). Never a prefix/truncated hash:
+    two results that are prefix-identical but differ later must NOT count as
+    “byte-identical” (a false-positive class invisible to the file-based diff
+    test — round 5 P1-F3).
+  - Multi-tool-call turns: detect.py keeps the LAST toolCall and pairs it with
+    the following toolResult — the live deque mirrors that pairing exactly
+    (behavior-identical; no new pairing rule).
+  - `tool_execution_end`-only pairs (truncation-failed calls, E8): merged into
+    the same deque with the same pairing; never double-counted.
+  - Evaluation strategy: the pure detector is driven INCREMENTALLY on the
+    rolling window (deque + current `event.message`), NOT by re-running
+    `evaluate()` over an accumulating whole-session buffer every turn (O(n²)
+    over a 16h/240k lane — collides with A1.2's zero-latency-perturbation
+    acceptance). The TS port therefore exposes both: `evaluate(sessionLines)`
+    (file/diff-test path) and an incremental update entry point (live path);
+    a targeted unit test pins that incremental replay over a fixture ==
+    `evaluate()` over the same lines (closes the live-vs-file parity gap).
 - **`message_end`** (mid-turn early cut, v1.1 if Phase-0 probe shows deltas
   arrive): streaming thinking accumulator; R1 sliding 30-char-unit counter +
   length-burn watch. Goal: cut an E1-style burn at ~8k chars + active attractor
@@ -156,7 +175,7 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
 |---|---|
 | `shadow` (default at install) | log + signal file only. Never touches the run. |
 | `abort` | + `ctx.abort()` if a run is active — mid-stream (the `message_end` path, only if WS0 proved deltas) stops the CURRENT turn; from `turn_end` it stops the NEXT turn from starting (the loop's actual time sink; WS0(c) pins the exact mechanism); log |
-| `handoff` | + fresh session via a registered guard command (e.g. `/loop-guard-handoff`): the event path (`turn_end`) only records the pending handoff (evidence + rule hits, state file) and, on `agent_settled`, queues the command via `pi.sendUserMessage("/loop-guard-handoff", { expandPromptTemplates: true })` (installed docs:1559/1563 — **without that option the text reaches the model as a plain user message and no command dispatches**); the **command handler** calls `ctx.newSession()` (E12: session-control methods are command-context-only — calling `ctx.newSession()` from an event handler can deadlock). Handoff prompt = fixed template + deterministic excerpt of the last clean message (the last assistant message with visible text before the degenerate turn, truncated to 2000 chars; if none, the last user message — no model call, D-d) + rule-hit evidence + anti-loop directive ("stop re-verifying already-verified items; ship the report with the evidence you have — the AGENTS.md standing rule in the lane cwd"). **No model call in prompt construction** (D-d); from official `handoff.ts` only the `newSession` mechanics are borrowed — not its LLM-generated summary (which also requires an interactive TUI) |
+| `handoff` | **includes the `abort` row's behavior** (required: in an R5 action loop every turn ends with a tool call, so `agent_settled` — and hence the handoff command — never fires unless the loop is first aborted; round 5 P1-F1) + fresh session via a registered guard command (e.g. `/loop-guard-handoff`): the event path (`turn_end`) records the pending handoff (evidence + rule hits, state file) and, on `agent_settled`, queues the command via `pi.sendUserMessage("/loop-guard-handoff", { expandPromptTemplates: true })` (installed docs:1559/1563 - **without that option the text reaches the model as a plain user message and no command dispatches**); the **command handler** calls `ctx.newSession()` (E12: session-control methods are command-context-only - calling `ctx.newSession()` from an event handler can deadlock). Handoff prompt = fixed template + deterministic excerpt of the last clean message (the last assistant message with visible text before the degenerate turn, **its last 2000 chars** (tail, not head — the wrap-up content; round 5 P1-F4); if none, the last user message - no model call, D-d) + rule-hit evidence + anti-loop directive ("stop re-verifying already-verified items; ship the report with the evidence you have - the AGENTS.md standing rule in the lane cwd"). **No model call in prompt construction** (D-d); from official `handoff.ts` only the `newSession` mechanics are borrowed - not its LLM-generated summary (which also requires an interactive TUI) |
 
 Action ladder invariants (process standards 04/11):
 - **fail-open**: every handler body in try/catch; on internal error → log +
@@ -206,11 +225,17 @@ set / oracle per workstream.
   relied on it").
   - Files: `tools/loop-guard/probe-events.ts` (tiny throwaway extension that
     logs raw `message_update`/`message_end`/`turn_end`/`tool_execution_end`
-    payloads to a file; it also registers a `/probe-handoff` command, sends
+    payloads to a file; it also registers a `/probe-handoff` command
+    **whose handler calls `ctx.newSession({ setup, withSession })` and records
+    the result shape, cwd, and the new session file path** (round 5 P1-F2:
+    without that, probe item (d) is unobservable), sends
     `pi.sendUserMessage("/probe-handoff", { expandPromptTemplates: true })`
     from `agent_settled`, and calls `ctx.abort()` from a `turn_end` handler —
-    so every item below is OBSERVABLE in one headless run), one short
-    host-side pi session to run it.
+    **so every item below is OBSERVABLE in one headless run**. The mid-stream
+    abort point for item (c) is the `message_end` path — exercised only if
+    WS0(b) proved deltas arrive; otherwise (c) records the `turn_end`-only
+    mechanism, which is what v1 ships), one short host-side pi session to run
+    it.
   - Oracle: written `PROBE-RESULTS.md` stating (a) does streaming expose
     thinking deltas + when, (b) exact `turn_end` field names, (c) `ctx.abort()`
     behavior at BOTH lifecycle points — mid-stream AND from a `turn_end`
@@ -238,7 +263,18 @@ set / oracle per workstream.
     carries a tool call; text = 0; stopReason = length). detect.py on it:
     VERDICT CLEAN, R4 burn reported (R4 is report-only in detect.py) — this is
     the expected-DEGENERATE case below. Secret-scanned: 0 hits.
-  - Oracle: **differential test** — for every fixture, TS detector verdict ==
+  - Per-fixture expected rule hits (pinned by round 5 P4 — A1.1 must exercise
+    every rule and its coverage must be falsifiable): `c8194a23` excerpt =
+    DEGENERATE, fires R1 (and R2 if the degenerate turn is tool-call-free with
+    > 8k thinking — verify at excerpt time, record actuals); `69084ed1`
+    excerpt = DEGENERATE, fires R1; ws06 excerpt = DEGENERATE, fires R5 (run
+    ≥ 5); `e8a0bdcc` excerpt = CLEAN; `h3` excerpt = CLEAN (borderline, no
+    false positive); `r4-only-b2696637` = CLEAN in detect.py /
+    **DEGENERATE in the guard** (R4 promotion, D-b). If an excerpt at WS1 time
+    fails to fire a pinned rule (excerpting dropped the triggering content),
+    RE-EXCERPT before claiming A1.1 coverage — do not silently accept a
+    fixture that exercises fewer rules than pinned.
+  - Oracle: **differential test** - for every fixture, TS detector verdict ==
     expected verdict, where expected = detect.py's verdict **with the
     documented R4 promotion applied** (upgrades to DEGENERATE iff R4 fired and
     detect.py's R1∨R2∨R5 set did not already make it DEGENERATE); AND the
@@ -438,7 +474,8 @@ in scope).
 | D-n (v1.2): consistency batch — A3 = Wave 2 bank (P1-F4); WS0 no longer claims to close D-b (P1-F5); E3 ctx restated from verifiable anchors ~93–178k (P2-R2-1); `pi_version` in log schema (P1-L1); README owned by WS2 (P1-L2); `LOOP_GUARD_SELF_BREAK=1` named (P1-L3) | low/med consistency defects, all orchestrator-verified against plan text | no |
 | D-o (v1.2): A1.2.3 shadow-mode bait lane (self-contained degenerate-turn requirement) + §6 union-rule verdict precedence | MED round-2 findings (P4-F1 / P4-F2): false-clean surface on A1.2; no documented precedence when guard and watchdog disagree | no |
 | D-p (v1.3): round-3 rulings — `sendUserMessage` dispatch option (`expandPromptTemplates: true`) pinned in §3.4 + WS0(e) (P1-F1); A2.1 burn SLA conditional on the WS0 outcome + the 49,152 cap DEFINED (per-turn `maxTokens`, `~/.pi/agent/models.json`, applied post-E1) in §3.3/§9/§10 (P1-F2); `loop-guard-state.json` pinned: append-only post-mortem, flap decision per-process in-memory only, cross-lane coupling deliberately out (P1-F3); WS0 probe items (c)/(e) sharpened + turn_end-abort observation added + probe scoped to actually exercise abort/command/dispatch in one headless run (P1-F4); WS2 file set gains the E11 registration line; "finalization" defined; two edit artifacts fixed (goal-3 sentence, audit-trail parenthetical) | MED×4 + LOW×4 round-3 findings (P1). P2's two med data-claim findings REJECTED with evidence: E1's 212,884 = `usage.output` verbatim in the session file (735,498 chars / 212,884 = 3.45 chars/token, normal); the 677 figure is parsed cycle-lines (verified independently as 682 units in round 2) — P2's "73" was a line-grep over single-line JSONL | no |
-| D-q (v1.4): round-4 rulings — handoff excerpt spec pinned (last assistant text msg, 2000 chars, else last user msg) (P1-F1, high→med: WS4 deliverable, not an unpinned fork); `abort` ladder row split mid-stream vs turn_end semantics (P3-R4); §7 gains the A1.2.3 bait-failure branch (P4-1); §3.2 gains field-mapping expectation + R5 = `difflib.SequenceMatcher.ratio() >= 0.85` cross-ref to detect.py (P1-F4/F5: the algorithm IS pinned by the behavior-identical-port reference); §3.3 clarifies ~8k (mid-stream target) vs R4 >4000 (stop=length threshold) (P1-F3); E6 gains `agent_settled` (P1-F6); signal-file convention spelled inline (P1-F2, high rejected as misattributed §3.5 line) | round-4 reported 2h/7m → post-adjudication 0h/6m/4l applied, 1m rejected (P4-2: its own example — guard=DEGENERATE/watchdog=CLEAN — is the documented R4-promotion case under the §6 union rule) | no |
+| D-q (v1.4): round-4 rulings - handoff excerpt spec pinned (last assistant text msg, 2000 chars, else last user msg) (P1-F1, high→med: WS4 deliverable, not an unpinned fork); `abort` ladder row split mid-stream vs turn_end semantics (P3-R4); §7 gains the A1.2.3 bait-failure branch (P4-1); §3.2 gains field-mapping expectation + R5 = `difflib.SequenceMatcher.ratio() >= 0.85` cross-ref to detect.py (P1-F4/F5: the algorithm IS pinned by the behavior-identical-port reference); §3.3 clarifies ~8k (mid-stream target) vs R4 >4000 (stop=length threshold) (P1-F3); E6 gains `agent_settled` (P1-F6); signal-file convention spelled inline (P1-F2, high rejected as misattributed §3.5 line) | round-4 reported 2h/7m → post-adjudication 0h/6m/4l applied, 1m rejected (P4-2: its own example — guard=DEGENERATE/watchdog=CLEAN — is the documented R4-promotion case under the §6 union rule) | no |
+| D-r (v1.5): round-5 rulings — handoff row explicitly includes the `abort` row's behavior with the tool-loop rationale (P1-F1); WS0 probe's `/probe-handoff` handler pinned to call `ctx.newSession()` and record result/cwd/new-session-file (P1-F2); §3.3 pins `result_hash` = hash of detect.py's exact compared string, multi-call pairing = detect.py's last-toolCall pairing, `tool_execution_end` merge, INCREMENTAL evaluation + replay-parity unit test (P1-F3); handoff excerpt = last 2000 chars, tail (P1-F4); status heading date fixed (P1-F5); E2 wording clarifies 677 = parsed cycle-lines out of one JSONL line + 1,444 total occurrences (P2-R5: third attack on the twice-verified claim — rejected as med, low wording applied to stop recurrence); WS1 gains per-fixture expected rule hits + re-excerpt-on-miss (P4-R5 re-scoped from “missing fixtures” to “unpinned coverage”); E13 added (round-5 P3 degeneration, cap-bounded — live proof of the burn class and the cap's cost-bound) | round-5 reported 0h/5m/2l → 0h/5m applied (one re-scoped), 2l + 1 low-wording applied, 1m rejected; +1 degeneration data point (E13) | no |
 
 ## 13. confirm-me flags (owner)
 
