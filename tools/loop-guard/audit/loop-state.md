@@ -239,3 +239,28 @@ default claude family is unusable here — standing rule 2026-10-17/18).
   URL is the 00:44 smoke failure root cause, NOT router saturation).
 - Rounds: `--round 1b` (P4), `--round 1a` (P1,P2,P3).
 - Baseline commit under audit: 18f84a1.
+
+## Round 7 (DONE — ~11:45–14:23 UTC, 164 min) — NOT clean on both counts
+
+- P3 (Gemma): CLEAN. P1 (Gemma): 1h+2m+1l → **0h post-adjudication**
+  (high → med per round-4 precedent; template constraints + 3 pinning fixes
+  applied). P4 (Gemma): DEGENERATED 3/3 (E13-shape thinking-burn,
+  cap-bounded; third live degeneration in the fleet — Gemma degeneration
+  escalating: r5 2/2 P3 → r6 1/2 P3 → r7 3/3 P4). P2 (Qwen): **GPU OOM ×3**
+  — root-caused: 3090Ti 96% full (Q4 21.5GB ctx-216320 + MTP, Gemma 7MB),
+  ~1GB headroom; all 3 P2 sessions detect.py CLEAN (real work ~59 min).
+- → **v1.8, commit `c3f555f`** (D-u) + audit pi-cfg Qwen cap
+  (contextWindow 131072 / maxTokens 49152, was uncapped 216320).
+- Owner action requested: shrink Q4 `--ctx-size` 216320 → 131072 in
+  `llama.sh`, apply via `sh llama.sh` (frees ~1.9GB KV; lanes need ~30–60k).
+- Record: `tools/loop-guard/audit/round7-findings.md`.
+
+## Round 8 (launching — rotated pass, termination candidate)
+
+- Same rotation: P1/P3/P4 Gemma, P2 Qwen LAST. Diff: `351cd00..c3f555f`
+  (the D-u fold: template constraints, signal format, R5 pairwise, R4 units,
+  config-cap note).
+- P2 with the context cap in effect. If P2 still OOMs → the owner's
+  `llama.sh` ctx shrink is required before the Qwen family can complete;
+  report to owner, do not keep burning ~2h/round on it.
+- If zero crit/high + family gate → **plan audit terminates** → oracle.
