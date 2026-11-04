@@ -186,15 +186,29 @@ default claude family is unusable here — standing rule 2026-10-17/18).
 - Convergence check: R2 1c/1h/8m/3l → R3 6m → R4 (post-adj) 0h/6m+4l,
   all wording/clarity class. The doc is stabilizing.
 
-## Round 5 (launching — re-audit of v1.4)
+## Round 5 (DONE — ~03:05–07:05 UTC + P3 re-run 09:22–10:50 UTC) — CLEAN FULL ROUND
 
-- Stable mapping (round 3's, which worked): P2/P3/P4 on Gemma, P1
-  (cold-read) on Qwen LAST. Diff: `a7d04c0..c143090` (v1.3→v1.4 folds).
-- If round 5 = zero crit/high + family gate satisfied → clean full round
-  re-established → round 6 = rotated pass (P1→Gemma, P2→Qwen, P3/P4
-  Gemma) must ALSO be zero crit/high → then plan audit terminates → oracle.
-- Infra risk: the external Q4 unloader (owner's to pause if it is an active
-  experiment) is the only remaining threat to the Q4 lane.
+- P4 (Gemma): 1 med (applied, re-scoped). P2 (Gemma): 1 med (rejected,
+  3rd attack on the 677 count). P1 (Qwen): 3m+2l all applied. P3 (Gemma):
+  DEGENERATED 2/2 → **E13** (live burn-class + cap-bounding data point);
+  re-run on Qwen: ok, 1 med (applied as D-s). Detect.py CLEAN on the
+  re-run session (no recurrence).
+- Post-adjudication: 0h, 5m+3l applied, 1m rejected. **v1.5 `b134c02`**
+  (D-r) + **v1.6 `318d263`** (D-s). Record:
+  `tools/loop-guard/audit/round5-findings.md`.
+- Family gate: SATISFIED (Gemma P4 ok + Qwen P1 ok). Zero high across all
+  4 reviewed lanes → **clean full round**.
+
+## Round 6 (launching — FINAL rotated pass)
+
+- Rotation (as round 4): P1 (cold-read) → Gemma; P2 (data-claims) → Qwen;
+  P3/P4 Gemma. Qwen lane runs LAST. Diff: `c143090..318d263`
+  (v1.5+v1.6 folds — the only folds not yet reviewed by any lane).
+- If zero crit/high + family gate (P2 Qwen ok + any Gemma ok) → **plan
+  audit terminates** → oracle (written acceptance summary + final report).
+- Remaining risk: P2 on Qwen vs the external unloader (round-4 P2 was
+  infra-blocked by it). Probes + retries are built in; a block would make
+  round 6 not-clean on infra, and the clean pair re-establishes on re-run.
 
 ## Banked / applied rulings
 
