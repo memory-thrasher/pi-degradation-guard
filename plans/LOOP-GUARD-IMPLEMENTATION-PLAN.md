@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.5 — 2026-11-04. Plan of record (authoritative copy: this file).
+v1.6 — 2026-11-04. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -20,7 +20,7 @@ deliverable, downgraded to med; "undefined pickup convention" = misattributed
 §3.5 line, rejected as high); 7 med reported → 6 applied + 4 low applied,
 1 rejected (the §6 union rule already covers P4's own example); P2 (Qwen)
 infra-blocked again (external Q4 unloader, mid-run) — second family did not
-complete, so the round does NOT count. Applied as D-q. Round 5 (2026-11-04): P1 (Qwen) 3m+2l all applied; P2 (Gemma) 1 med REJECTED (third attack on the twice-verified 677 count) + E2 wording clarified to stop recurrence; P4 (Gemma) 1 med applied re-scoped (per-fixture expected rule hits pinned); P3 (Gemma) DEGENERATED 2/2 (thinking-burn attractor on the review-trailer text — finalization phase, same phase as E1/E2; burns cap-bounded at 49,152 output tokens — new live data point E13) → re-run on Qwen to complete the round. Zero high across all completed lanes. Applied as D-r. See `tools/loop-guard/audit/loop-state.md`.
+complete, so the round does NOT count. Applied as D-q. Round 5 (2026-11-04): P1 (Qwen) 3m+2l all applied; P2 (Gemma) 1 med REJECTED (third attack on the twice-verified 677 count) + E2 wording clarified to stop recurrence; P4 (Gemma) 1 med applied re-scoped (per-fixture expected rule hits pinned); P3 (Gemma) DEGENERATED 2/2 (thinking-burn attractor on the review-trailer text — finalization phase, same phase as E1/E2; burns cap-bounded at 49,152 output tokens — new live data point E13) → re-run on Qwen to complete the round. Zero high across all completed lanes. Applied as D-r. Round 5 complete: P3 re-run on Qwen ok (detect.py CLEAN on the fresh session — no degeneration recurrence; one mid-session `Request timed out` recovered to `stopReason=stop`); its 1 med (stale §9/§10 “verbatim/identical” wording vs the §3.4-pinned directive) applied as D-s. **Round 5 = clean full round (all 4 lanes reviewed, zero high, family gate satisfied).** See `tools/loop-guard/audit/loop-state.md`.
 Supersedes the external-daemon kill path in `plans/WATCHDOG-AUTO-KILL-PLAN.md`
 (the daemon stays as process-level **backstop**, see §10).
 
@@ -31,8 +31,8 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ## Status (2026-11-04)
 
-**PLAN v1.5 — round 5: 3/4 lanes complete, zero high, second-family gate satisfied; P3 (Gemma) degenerated 2/2 (E13) → re-running on Qwen to complete the round; round-5 rulings (P1 3m+2l, P4 med re-scoped, E2 wording) applied as D-r**
-(round 6 = rotated pass over the v1.5 fold; zero crit/high + family gate → plan audit terminates → oracle).
+**PLAN v1.6 — round 5 COMPLETE: all 4 lanes reviewed (P3 completed on Qwen after 2/2 Gemma degeneration, E13), zero high, second-family gate satisfied; round-5 rulings (P1 3m+2l, P4 med re-scoped, E2 wording, P3 med) applied as D-r/D-s**
+(round 6 = final rotated pass over the v1.5→v1.6 fold; zero crit/high + family gate → plan audit terminates → oracle).
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
 is the only artifact). No lane config changes in this plan. Owner confirm-me
 flags (§13) still open.
@@ -425,7 +425,7 @@ set / oracle per workstream.
 | Extension bug destabilizes lanes | fail-open try/catch; A1.4 kill-test; extension is additive (no tool/prompt changes) |
 | pi upgrade changes event API | differential test re-run on bump; extension logs pi version in each log line |
 | Guard interacts with pi's own compaction of degenerate turns | independent, both logged; compaction operates on the session file, guard on the live loop — no shared state |
-| Handoff prompt itself misleads the fresh lane | fixed template + evidence only (no free-form generation); anti-loop line identical to the proven AGENTS.md rule |
+| Handoff prompt itself misleads the fresh lane | fixed template + evidence only (no free-form generation); anti-loop line is the fixed directive carrying the proven AGENTS.md rule (text pinned in §3.4 — round 5 P3) |
 | Bait test doesn't reproduce | bait already proven twice (E1/E2 shapes); if it fails to trigger, A2 is inconclusive (not a pass) — report honestly (14) |
 
 ## 10. Relationship to existing controls
@@ -434,7 +434,7 @@ set / oracle per workstream.
 |---|---|
 | `watch-gemma-lane.service` (systemd, all-lane) | **backstop**: process-level wedges (E9), dead lanes, NO-PROGRESS across all models — the only thing that can kill the *process* |
 | `plans/WATCHDOG-AUTO-KILL-PLAN.md` | demoted: daemon kill only if the in-harness guard proves unable (A1/A2 failure) |
-| `~/projects/llama-pool/AGENTS.md` anti-loop rule | unchanged; quoted verbatim into the handoff prompt |
+| `~/projects/llama-pool/AGENTS.md` anti-loop rule | unchanged; carried into the handoff prompt as the fixed directive (text pinned in §3.4 — round 5 P3); the lane reads the rule itself in the lane cwd's AGENTS.md |
 | Gemma card-sampling + 49,152 per-turn `maxTokens` cap (`~/.pi/agent/models.json`, applied 2026-11-01, post-E1) + thinking control | unchanged; orthogonal (cost-bounding + off-switch) |
 
 ## 11. File manifest (scope)
@@ -476,6 +476,7 @@ in scope).
 | D-p (v1.3): round-3 rulings — `sendUserMessage` dispatch option (`expandPromptTemplates: true`) pinned in §3.4 + WS0(e) (P1-F1); A2.1 burn SLA conditional on the WS0 outcome + the 49,152 cap DEFINED (per-turn `maxTokens`, `~/.pi/agent/models.json`, applied post-E1) in §3.3/§9/§10 (P1-F2); `loop-guard-state.json` pinned: append-only post-mortem, flap decision per-process in-memory only, cross-lane coupling deliberately out (P1-F3); WS0 probe items (c)/(e) sharpened + turn_end-abort observation added + probe scoped to actually exercise abort/command/dispatch in one headless run (P1-F4); WS2 file set gains the E11 registration line; "finalization" defined; two edit artifacts fixed (goal-3 sentence, audit-trail parenthetical) | MED×4 + LOW×4 round-3 findings (P1). P2's two med data-claim findings REJECTED with evidence: E1's 212,884 = `usage.output` verbatim in the session file (735,498 chars / 212,884 = 3.45 chars/token, normal); the 677 figure is parsed cycle-lines (verified independently as 682 units in round 2) — P2's "73" was a line-grep over single-line JSONL | no |
 | D-q (v1.4): round-4 rulings - handoff excerpt spec pinned (last assistant text msg, 2000 chars, else last user msg) (P1-F1, high→med: WS4 deliverable, not an unpinned fork); `abort` ladder row split mid-stream vs turn_end semantics (P3-R4); §7 gains the A1.2.3 bait-failure branch (P4-1); §3.2 gains field-mapping expectation + R5 = `difflib.SequenceMatcher.ratio() >= 0.85` cross-ref to detect.py (P1-F4/F5: the algorithm IS pinned by the behavior-identical-port reference); §3.3 clarifies ~8k (mid-stream target) vs R4 >4000 (stop=length threshold) (P1-F3); E6 gains `agent_settled` (P1-F6); signal-file convention spelled inline (P1-F2, high rejected as misattributed §3.5 line) | round-4 reported 2h/7m → post-adjudication 0h/6m/4l applied, 1m rejected (P4-2: its own example — guard=DEGENERATE/watchdog=CLEAN — is the documented R4-promotion case under the §6 union rule) | no |
 | D-r (v1.5): round-5 rulings — handoff row explicitly includes the `abort` row's behavior with the tool-loop rationale (P1-F1); WS0 probe's `/probe-handoff` handler pinned to call `ctx.newSession()` and record result/cwd/new-session-file (P1-F2); §3.3 pins `result_hash` = hash of detect.py's exact compared string, multi-call pairing = detect.py's last-toolCall pairing, `tool_execution_end` merge, INCREMENTAL evaluation + replay-parity unit test (P1-F3); handoff excerpt = last 2000 chars, tail (P1-F4); status heading date fixed (P1-F5); E2 wording clarifies 677 = parsed cycle-lines out of one JSONL line + 1,444 total occurrences (P2-R5: third attack on the twice-verified claim — rejected as med, low wording applied to stop recurrence); WS1 gains per-fixture expected rule hits + re-excerpt-on-miss (P4-R5 re-scoped from “missing fixtures” to “unpinned coverage”); E13 added (round-5 P3 degeneration, cap-bounded — live proof of the burn class and the cap's cost-bound) | round-5 reported 0h/5m/2l → 0h/5m applied (one re-scoped), 2l + 1 low-wording applied, 1m rejected; +1 degeneration data point (E13) | no |
+| D-s (v1.6): round-5 completion — P3 (Qwen re-run) med: §9/§10 said the handoff anti-loop line was “identical to” / “quoted verbatim” into the proven AGENTS.md rule, contradicting §3.4, which pins it as a distinct fixed directive TEXT that references the rule; §9/§10 softened to “fixed directive carrying the proven rule (text pinned in §3.4)” (P3-R5) | 1 med applied | no |
 
 ## 13. confirm-me flags (owner)
 
