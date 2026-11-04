@@ -1,16 +1,20 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.2 — 2026-11-03. Plan of record (authoritative copy: this file).
+v1.3 — 2026-11-04. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
 review failure) — re-run in round 2. Round 2 (2026-11-03): P4 complete (2×med); P1/P2/P3 resumed to completion after 1800 s lane-timeout
-kills (infra: Q4 latency, not 400s). Round-2 tally (final, post-adjudication):
+kills (infra: Q4 latency under the external unload/respawn cycling — not HTTP 400 "model is not loaded" errors). Round-2 tally (final, post-adjudication):
 1×crit (guard absent from lanes: `--no-extensions` lane spawn — P1-F1/P3-R2-1,
 escaled from high), 1×high (`ctx.newSession` call context — P3-R2-2),
 9 lane-reported med (8 distinct; P1-F3 ≡ P3-R2-4), 3×low — all adjudicated
-and applied as D-j…D-o. See `tools/loop-guard/audit/{loop-state.md,
-round2-findings.md}`.
+and applied as D-j…D-o. Round 3 (2026-11-04): all 4 lanes ok (second-family
+gate satisfied), zero crit/high — 6×med from P1 (all adjudicated valid,
+applied as D-p) + 2×med from P2 REJECTED (`usage.output=212,884` verified
+verbatim in the session file; the 677 figure is parsed cycle-lines, verified
+682 units in round 2; P2's 73 was a line-grep over single-line JSONL). See
+`tools/loop-guard/audit/loop-state.md`.
 Supersedes the external-daemon kill path in `plans/WATCHDOG-AUTO-KILL-PLAN.md`
 (the daemon stays as process-level **backstop**, see §10).
 
@@ -21,8 +25,8 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ## Status (2026-11-03)
 
-**PLAN v1.2 — round 2 complete (all findings adjudicated + applied, D-j…D-o); round 3 pending**
-(re-audit of the v1.2 folds; then the clean round + rotated-lens pair per protocol).
+**PLAN v1.3 — round 3 complete: zero crit/high in a full round (termination condition 1 MET); P1's 6×med applied as D-p; P2's 2×med rejected with evidence**
+(rotated-lens round pending — must also be zero crit/high, then oracle).
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
 is the only artifact). No lane config changes in this plan. Owner confirm-me
 flags (§13) still open.
@@ -62,8 +66,8 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 2. On strong signal: stop the run (`ctx.abort()`) and leave an unambiguous log
    + signal artifact for post-mortem.
 3. Optional (owner-gated) automatic recovery: fresh session + handoff prompt
-   (fixed template + evidence, D-d — no free generation)
-   prompt with anti-loop directive (our standing rule, mechanized).
+   (fixed template + evidence + anti-loop directive — our standing rule,
+   mechanized; D-d, no free generation).
 4. Shadow mode first; promotion to acting modes only after measured
    zero-false-positive on real traffic.
 
@@ -89,8 +93,9 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
   `subagentExtensions` — the same in-band mechanism by which the llama
   provider extension reaches lanes today.
 - One extension instance per pi process ⇒ per-lane in-memory state, no shared
-  mutable state, no IPC. (Parent/headless: matches how `guard`/`memory`/
-  `monitor` are loaded.)
+  mutable state, no IPC (the post-mortem state file, §3.4, is append-only and
+  never consulted for decisions). (Parent/headless: matches how `guard`/
+  `memory`/`monitor` are loaded.)
 - Project-side tooling under `~/projects/pi/tools/loop-guard/` (fixtures,
   diff-test, probe, runbook README). Plan doc is the only cross-tree artifact.
 
@@ -121,7 +126,10 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
   length-burn watch. Goal: cut an E1-style burn at ~8k chars + active attractor
   instead of at stop=length (59 min → ~1–2 min). **If `message_end`/
   `message_update` do not expose thinking deltas, v1 ships turn_end-only** —
-  the 49,152-token output cap already bounds burns to minutes; no blocker.
+  burns are then bounded by the 49,152-token **per-turn output cap**
+  (`maxTokens: 49152`, Gemma entry in `~/.pi/agent/models.json`, applied
+  2026-11-01 — AFTER E1, whose 212,884-token burn predates it; at E1's
+  ~3,600 tok/min rate a capped burn is ~15 min, not minutes); no blocker.
 - **`tool_execution_end`**: fallback/verification path for R5 pairs (E8:
   truncation-failed calls only appear here).
 
@@ -131,13 +139,17 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
 |---|---|
 | `shadow` (default at install) | log + signal file only. Never touches the run. |
 | `abort` | + `ctx.abort()` if a run is active (stops the next turn from starting); log |
-| `handoff` | + fresh session via a registered guard command (e.g. `/loop-guard-handoff`): the event path (`turn_end`) only records the pending handoff (evidence + rule hits, state file) and, on `agent_settled`, queues the command; the **command handler** calls `ctx.newSession()` (E12: session-control methods are command-context-only — calling `ctx.newSession()` from an event handler can deadlock). Handoff prompt = fixed template + deterministic excerpt of the last clean message + rule-hit evidence + anti-loop directive ("stop re-verifying already-verified items; ship the report with the evidence you have — the AGENTS.md standing rule in the lane cwd"). **No model call in prompt construction** (D-d); from official `handoff.ts` only the `newSession` mechanics are borrowed — not its LLM-generated summary (which also requires an interactive TUI) |
+| `handoff` | + fresh session via a registered guard command (e.g. `/loop-guard-handoff`): the event path (`turn_end`) only records the pending handoff (evidence + rule hits, state file) and, on `agent_settled`, queues the command via `pi.sendUserMessage("/loop-guard-handoff", { expandPromptTemplates: true })` (installed docs:1559/1563 — **without that option the text reaches the model as a plain user message and no command dispatches**); the **command handler** calls `ctx.newSession()` (E12: session-control methods are command-context-only — calling `ctx.newSession()` from an event handler can deadlock). Handoff prompt = fixed template + deterministic excerpt of the last clean message + rule-hit evidence + anti-loop directive ("stop re-verifying already-verified items; ship the report with the evidence you have — the AGENTS.md standing rule in the lane cwd"). **No model call in prompt construction** (D-d); from official `handoff.ts` only the `newSession` mechanics are borrowed — not its LLM-generated summary (which also requires an interactive TUI) |
 
 Action ladder invariants (process standards 04/11):
 - **fail-open**: every handler body in try/catch; on internal error → log +
   pass through. A guard must never crash or slow a healthy lane.
-- **anti-flap**: ≤ 1 action per session per 600 s (in-memory + state file
-  `loop-guard-state.json` with ts+reason for post-mortem).
+- **anti-flap**: ≤ 1 action per session per 600 s. The flap decision is
+  **per-process in-memory only**; `loop-guard-state.json` (extension dir) is
+  an append-only post-mortem record of actions (`{ts, mode, rules, reason}`)
+  and is NEVER consulted for flap decisions — cross-lane coupling is
+  deliberately out (a genuine second degeneration 60 s after the first must
+  still be cut).
 - **lineage**: the guard only acts on the session it is loaded in (no process
   discovery, no external kills — structurally satisfies "kill by recorded PID
   only").
@@ -176,15 +188,26 @@ set / oracle per workstream.
   relied on it").
   - Files: `tools/loop-guard/probe-events.ts` (tiny throwaway extension that
     logs raw `message_update`/`message_end`/`turn_end`/`tool_execution_end`
-    payloads to a file), one short host-side pi session to run it.
+    payloads to a file; it also registers a `/probe-handoff` command, sends
+    `pi.sendUserMessage("/probe-handoff", { expandPromptTemplates: true })`
+    from `agent_settled`, and calls `ctx.abort()` from a `turn_end` handler —
+    so every item below is OBSERVABLE in one headless run), one short
+    host-side pi session to run it.
   - Oracle: written `PROBE-RESULTS.md` stating (a) does streaming expose
     thinking deltas + when, (b) exact `turn_end` field names, (c) `ctx.abort()`
-    mid-stream behavior, (d) `ctx.newSession(options?)` shape/cwd semantics
-    **from a command handler** (E12 call-context), (e) the command-queue
-    pattern — event path records, `agent_settled` → `pi.sendUserMessage(
-    "/loop-guard-handoff")` → command handler — observed in a real headless
-    session. D-a closes on this evidence; **D-b remains owner-gated (§13)** —
-    WS1's fixture and oracle pre-bake the recommended yes.
+    behavior at BOTH lifecycle points — mid-stream AND from a `turn_end`
+    boundary handler on a turn that ended with tool calls (the installed
+    agent loop computes its continuation flag before the finish-turn hooks,
+    so a turn_end abort is expected to surface as the next provider request
+    failing on the aborted signal with an extra `stopReason: "aborted"/
+    "error"` turn — verify, do not assume; record how many extra
+    `turn_end` events fire and with what `outcome`), (d) `ctx.newSession(
+    options?)` shape/cwd semantics **from a command handler** (E12
+    call-context), (e) the command-queue pattern — event path records,
+    `agent_settled` → `pi.sendUserMessage("/loop-guard-handoff", {
+    expandPromptTemplates: true })` → command handler — observed in a real
+    headless session. D-a closes on this evidence; **D-b remains owner-gated
+    (§13)** — WS1's fixture and oracle pre-bake the recommended yes.
 - WS1 `port-detector`: TS port of detect.py (pure module, no pi imports).
   - Files: `~/.pi/agent/extensions/loop-guard/detector.ts`,
     `tools/loop-guard/diff-test.sh`, `tools/loop-guard/fixtures/` (6 files:
@@ -214,7 +237,11 @@ set / oracle per workstream.
   calling the pure detector), mode=shadow, fail-open guards. Config is
   re-read on every `turn_end` evaluation (D-l pin; no cached mode).
   - Files: `~/.pi/agent/extensions/loop-guard/index.ts`, `config.json`,
-    `~/projects/pi/tools/loop-guard/README.md` (runbook).
+    `~/projects/pi/tools/loop-guard/README.md` (runbook), and the E11 lane-
+    load registration line in
+    `~/.pi/agent/extensions/pi-interactive-subagents/config.json`
+    (`subagentExtensions` += loop-guard path) — a WS2 step, not an A1.2
+    discovery.
   - Oracle: A1 below.
 
 **Wave 2 — acting (owner gates each promotion)**
@@ -243,7 +270,9 @@ set / oracle per workstream.
      log contains zero lane entries, the `subagentExtensions` enumeration is
      missing; that is an A1 failure, not a pass on silence).
   3. **Shadow-mode bait** (self-contained; no reliance on natural degeneration):
-     a 4th lane run with the finalization-shape bait (E1/E2 shape, owner-run)
+     a 4th lane run with the finalization-shape bait (finalization = the
+     lane's report/wrap-up phase — the phase in which E1 and E2 degenerated;
+     E1/E2 shape, owner-run)
      in mode=shadow — the log MUST show a DEGENERATE verdict with the right
      rule(s) and zero actions (shadow never acts).
   4. Kill-test of fail-open: a deliberately broken detector build
@@ -251,7 +280,12 @@ set / oracle per workstream.
      the extension read) logs the error, lane completes normally.
 - **A2 abort** (Wave 2 bank, owner-gated):
   1. Bait lane (prompt reproducing finalization, host-run): guard fires, run
-     stopped, signal file written; total burn ≤ 2 min (vs 59 min, E1).
+     stopped, signal file written. Burn SLA conditional on the WS0 outcome:
+     if the mid-stream cut is live (deltas proven), total burn ≤ 2 min (vs
+     59 min, E1); under turn_end-only v1 the gate criterion is instead — burn
+     turn completes under the 49,152 cap (post-E1 config), next turn cut,
+     signal written, actual burn wall recorded (expected ~15 min at E1's
+     ~3,600 tok/min rate) — the 2-min figure does not apply.
   2. Clean control lane (a normal small task): completes, **no** guard
      action in log (false positive = wave failure, not a note).
 - **A3 handoff** (Wave 2 bank, owner-gated — WS4 sits in Wave 2):
@@ -306,9 +340,11 @@ set / oracle per workstream.
      over the counted-set instead of the fired-set (D-m wording); fix
      `diff-test.sh`, not the port.
    - A3 lane hangs with no fresh session and no signal → `ctx.newSession()`
-     called from the wrong context (E12) or a wedged stream (E9): check the
-     call-context wiring first; if the stream is wedged, the watchdog backstop
-     owns the kill — record which.
+     called from the wrong context (E12), a wedged stream (E9), or the
+     command never dispatched (missing `expandPromptTemplates: true` — the
+     text landed as a plain user message): check dispatch wiring and call
+     context first; if the stream is wedged, the watchdog backstop owns the
+     kill — record which.
    - A3 fresh lane re-degenerates on the handoff → model fact, recorded; the
      guard must still cut it (§5 A3.1) — if it doesn't, that IS the bug.
 
@@ -325,7 +361,7 @@ set / oracle per workstream.
 | risk | mitigation |
 |---|---|
 | False positive kills good work | calibrated thresholds (E5); shadow-first; A2 clean-control is a hard gate; fail-open; 600 s anti-flap; every action logged with full rule detail |
-| `message_update` lacks thinking deltas | v1 = turn_end-only (burns already bounded to minutes by the 49,152 cap); mid-stream cut deferred to WS3 if probe proves it |
+| `message_update` lacks thinking deltas | v1 = turn_end-only (burns bounded to ~15 min worst case by the 49,152 per-turn `maxTokens` cap, post-E1 config; E1's 59 min predates the cap); mid-stream cut deferred to WS3 if probe proves it |
 | `ctx.abort()` mid-stream no-op | probe WS0 pins behavior; fallback = turn_end abort (cuts the *next* turn — the loop's actual time sink) |
 | Extension bug destabilizes lanes | fail-open try/catch; A1.4 kill-test; extension is additive (no tool/prompt changes) |
 | pi upgrade changes event API | differential test re-run on bump; extension logs pi version in each log line |
@@ -340,7 +376,7 @@ set / oracle per workstream.
 | `watch-gemma-lane.service` (systemd, all-lane) | **backstop**: process-level wedges (E9), dead lanes, NO-PROGRESS across all models — the only thing that can kill the *process* |
 | `plans/WATCHDOG-AUTO-KILL-PLAN.md` | demoted: daemon kill only if the in-harness guard proves unable (A1/A2 failure) |
 | `~/projects/llama-pool/AGENTS.md` anti-loop rule | unchanged; quoted verbatim into the handoff prompt |
-| Gemma card-sampling + 49,152 cap + thinking control | unchanged; orthogonal (cost-bounding + off-switch) |
+| Gemma card-sampling + 49,152 per-turn `maxTokens` cap (`~/.pi/agent/models.json`, applied 2026-11-01, post-E1) + thinking control | unchanged; orthogonal (cost-bounding + off-switch) |
 
 ## 11. File manifest (scope)
 
@@ -363,7 +399,7 @@ in scope).
 
 | decision | rationale | confirm-me? |
 |---|---|---|
-| D-a: turn_end-only in v1 (mid-stream cut deferred pending WS0 probe) | proven-before-trusted; cap already bounds burns | no |
+| D-a: turn_end-only in v1 (mid-stream cut deferred pending WS0 probe) | proven-before-trusted; the post-E1 per-turn cap bounds burns (~15 min worst case, D-p) | no |
 | D-b: R4 promoted to strong (was report-only in detect.py) | E1 burn IS the 59-min cost; daemon plan already treated it as kill trigger | **yes — confirm** |
 | D-c: guard applies to the interactive parent session too (not just lanes) | consistency; a degenerate parent is the worst case to be unguarded | **yes — confirm** |
 | D-d: handoff prompt = fixed template + evidence, no free generation | E10 (self-amplification) | no |
@@ -378,6 +414,7 @@ in scope).
 | D-m (v1.2): oracle compares the per-rule FIRED set; "counted" asserted via the promotion-applied verdict | MED round-2 finding (P1-F3 + P3-R2-4, two lanes): the v1.1 clause was literally unsatisfiable on the r4-only pin | no (test wording) |
 | D-n (v1.2): consistency batch — A3 = Wave 2 bank (P1-F4); WS0 no longer claims to close D-b (P1-F5); E3 ctx restated from verifiable anchors ~93–178k (P2-R2-1); `pi_version` in log schema (P1-L1); README owned by WS2 (P1-L2); `LOOP_GUARD_SELF_BREAK=1` named (P1-L3) | low/med consistency defects, all orchestrator-verified against plan text | no |
 | D-o (v1.2): A1.2.3 shadow-mode bait lane (self-contained degenerate-turn requirement) + §6 union-rule verdict precedence | MED round-2 findings (P4-F1 / P4-F2): false-clean surface on A1.2; no documented precedence when guard and watchdog disagree | no |
+| D-p (v1.3): round-3 rulings — `sendUserMessage` dispatch option (`expandPromptTemplates: true`) pinned in §3.4 + WS0(e) (P1-F1); A2.1 burn SLA conditional on the WS0 outcome + the 49,152 cap DEFINED (per-turn `maxTokens`, `~/.pi/agent/models.json`, applied post-E1) in §3.3/§9/§10 (P1-F2); `loop-guard-state.json` pinned: append-only post-mortem, flap decision per-process in-memory only, cross-lane coupling deliberately out (P1-F3); WS0 probe items (c)/(e) sharpened + turn_end-abort observation added + probe scoped to actually exercise abort/command/dispatch in one headless run (P1-F4); WS2 file set gains the E11 registration line; "finalization" defined; two edit artifacts fixed (goal-3 sentence, audit-trail parenthetical) | MED×4 + LOW×4 round-3 findings (P1). P2's two med data-claim findings REJECTED with evidence: E1's 212,884 = `usage.output` verbatim in the session file (735,498 chars / 212,884 = 3.45 chars/token, normal); the 677 figure is parsed cycle-lines (verified independently as 682 units in round 2) — P2's "73" was a line-grep over single-line JSONL | no |
 
 ## 13. confirm-me flags (owner)
 
