@@ -199,16 +199,29 @@ default claude family is unusable here — standing rule 2026-10-17/18).
 - Family gate: SATISFIED (Gemma P4 ok + Qwen P1 ok). Zero high across all
   4 reviewed lanes → **clean full round**.
 
-## Round 6 (launching — FINAL rotated pass)
+## Round 6 (DONE — ~10:52–11:30 UTC, 37 min) — NOT clean
 
-- Rotation (as round 4): P1 (cold-read) → Gemma; P2 (data-claims) → Qwen;
-  P3/P4 Gemma. Qwen lane runs LAST. Diff: `c143090..318d263`
-  (v1.5+v1.6 folds — the only folds not yet reviewed by any lane).
+- P4 (Gemma): CLEAN. P3 (Gemma): CLEAN — attempt 1 was a live degeneration
+  (E14: R5 action loop 30×), retry CLEAN. P1 (Gemma): 1h+3m → **0h
+  post-adjudication** (high REJECTED: §3.4 already names the registered
+  guard command + handler; WS4 registration line added; 3 meds → exact-form
+  pinning applied). P2 (Qwen): **infra-blocked at probe** (runner bug:
+  single-shot confirmation probe after a success — fixed in round-7 runner).
+- → **v1.7, commit `351cd00`** (D-t). Record:
+  `tools/loop-guard/audit/round6-findings.md`.
+- Termination-pair state: round 5 = clean full round (established); round 6
+  not-clean on infra + one rejected high. Round 7 = next rotated pass over
+  the v1.7 fold; clean → pair established → oracle.
+
+## Round 7 (launching — rotated pass, termination candidate)
+
+- Same rotation: P1/P3/P4 Gemma, P2 Qwen LAST. Diff: `318d263..351cd00`
+  (the D-t fold: WS4 registration line, cmd_key/result_hash/excerpt exact
+  forms, E14). Probe logic fixed (4-attempt loop, no single-shot
+  confirmation).
 - If zero crit/high + family gate (P2 Qwen ok + any Gemma ok) → **plan
-  audit terminates** → oracle (written acceptance summary + final report).
-- Remaining risk: P2 on Qwen vs the external unloader (round-4 P2 was
-  infra-blocked by it). Probes + retries are built in; a block would make
-  round 6 not-clean on infra, and the clean pair re-establishes on re-run.
+  audit terminates** → oracle (written acceptance summary + final report,
+  stating the round-6 infra not-clean-ness honestly).
 
 ## Banked / applied rulings
 
