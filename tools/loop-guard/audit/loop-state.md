@@ -136,16 +136,40 @@ default claude family is unusable here — standing rule 2026-10-17/18).
   both launch blocks. Functional test: 124 and 0 both captured under
   `set -euo pipefail`. (bash -n green; script is bash per shebang.)
 
-## Round 2 completion (in flight)
+## Round 2 completion (DONE)
 
-- `tools/loop-guard/audit/resume-round2.sh` (POSIX sh, syntax-checked):
-  resumes P1 (from P1-retry2, 24 asst msgs), P2 (from P2-retry2, 41 asst,
-  was "checking remaining cross-references"), P3 (from P3, 20 asst/33 tools)
-  via `pi --session <path> --print <fixed continuation prompt>` — 3600s each,
-  sequential, probe-before. No completed work redone.
-- Adjudication of P1–P3 reports + the --no-extensions HIGH + P4's 2 med →
-  ONE v-next increment (v1.2) with whole-document sweep, then round 3
-  re-audits v1.2 (first clean-round candidate).
+- `resume-round2.sh` ran 110m 46s: all three lanes resumed to completion
+  with trailers. Resume sanity: all session files grew (P1 65→81, P2 90→113,
+  P3 59→69 lines) and continued prior work.
+- Results: P1 = 8 findings (1h/4m/3l); P2 = 1 (1m); P3 = 4 (1crit/1h/2m).
+- Adjudication (orchestrator; all consequential claims re-verified against
+  installed docs/source):
+  - CRIT: P1-F1 ≡ P3-R2-1 (guard absent from lanes: `--no-extensions`;
+    escalated high→crit; I had independently verified the mechanism pre-
+    resume).
+  - HIGH: P3-R2-2 (ctx.newSession command-context-only; docs line 1320
+    verified verbatim).
+  - MED: P1-F2 (mode note overbroad — docs line 9 hot-reload verified;
+    P2/P3's "accurate" verdicts were wrong; P3's own cited evidence
+    contradicted its conclusion), P1-F3 ≡ P3-R2-4 (oracle clause literally
+    unsatisfiable on the pin), P1-F4 (A3 wave label), P1-F5 (WS0/D-b),
+    P2-R2-1 (E3 anchors), P3-R2-3 ("generated" vs D-d contradiction),
+    P4-F1 (A1.2 false-clean surface), P4-F2 (precedence).
+  - LOW: pi_version schema field, README ownership, env-flag name.
+- Applied as ONE increment → **v1.2, commit `2bc281a`** (D-j…D-o + whole-
+  document consistency sweep: A1.3→A1.4 renumber, Goal-3 "generated" →
+  fixed-template wording, E6 newSession qualification, D-g cross-ref).
+
+## Round 3 (launching)
+
+- First clean-round candidate. Diff under review: `dd16030..2bc281a`
+  (v1.1→v1.2 folds).
+- Lanes: P1 on Q4 (cold-read — the lens that found the crit; minimal Q4
+  exposure given the day's instability), P2/P3/P4 on Gemma (P4 = family B,
+  mandatory). 3600 s lane-timeout (Q4 slowness lesson). Fixed runner
+  (B1/B2) — attempt-1 exits visible, recovery reachable.
+- Termination rule (unchanged): zero high-or-above in this full round, then
+  one rotated-lens round also clean, then oracle.
 
 ## Banked / applied rulings
 
