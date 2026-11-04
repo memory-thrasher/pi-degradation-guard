@@ -288,3 +288,29 @@ default claude family is unusable here — standing rule 2026-10-17/18).
 - P2 at `--lane-timeout 7200` (all lanes; harmless for Gemma, needed for
   Qwen). If P2 completes + zero crit/high + family gate → **plan audit
   terminates** → oracle.
+
+## Round 9 (DONE — ~20:45–22:02 UTC, 80 min) — CLEAN ROTATED PASS → TERMINATION
+
+- **ALL 4 LANES ok, zero high, gate SATISFIED** (runner verbatim:
+  `second-family gate: SATISFIED (Qwen P2 ok, Gemma lanes ok)`).
+- **P2 (Qwen) COMPLETED — first completed Qwen data-claims lane of the
+  loop.** 32m17s single attempt (7200s window barely used), 82 msgs/94
+  tools, independently re-verified all 14 evidence claims E1–E14 (detect.py
+  re-runs with exact rule matches; pi 1.5.0 docs citations verbatim at cited
+  lines; live config facts). CLEAN, count=0.
+- Findings: 6 med (P3: 1, P1: 5 — two lenses converged on the R5 pairing
+  gap), zero rejections → **v1.10 `37c63b8` (FINAL)**, D-w.
+- Degenerations: 3 Gemma attempt-1 thinking-burns (P4/P3/P1), auto-retried
+  to CLEAN finals. 0 OOMs, 0 timeouts, 0 probe failures.
+- **Termination pair established (round 5 clean full round + round 9 clean
+  rotated pass). PLAN AUDIT TERMINATED.**
+- Oracle (written acceptance summary): `tools/loop-guard/audit/ORACLE.md`.
+- Record: `tools/loop-guard/audit/round9-findings.md`.
+
+## Post-audit state
+
+- Plan: v1.10 final (`37c63b8`). No further audit rounds; the loop is
+  closed. Residual owner gates unchanged: D-b (R4 promotion acting), D-c
+  (parent-session load), promotion order shadow → abort → handoff.
+- Next: Wave 0 build (WS0 probe → WS1 port + differential test) when the
+  owner gives the go.
