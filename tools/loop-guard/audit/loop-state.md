@@ -264,3 +264,27 @@ default claude family is unusable here — standing rule 2026-10-17/18).
   `llama.sh` ctx shrink is required before the Qwen family can complete;
   report to owner, do not keep burning ~2h/round on it.
 - If zero crit/high + family gate → **plan audit terminates** → oracle.
+
+## Round 8 (DONE — ~10:10–13:17 local, 198 min) — NOT clean (family gate only)
+
+- **The context cap worked**: 0 OOMs (round 7: 3×). P2 (Qwen) failed on a
+  NEW mode: lane timeout ×3 (exit 124) — Qwen ~60–130s/step cannot finish
+  the E1–E14 scope in 3600s (attempt 2 ~80% through at 59 min; all 3
+  attempts detect.py CLEAN, real work to the kill). Throughput limit, not
+  correctness.
+- Gemma lanes: P4 2 med (applied — A2.1/A3.1 verification criteria), P3
+  CLEAN, P1 4m+2l (all applied — R1/R4/R5 exact semantics, config schema,
+  log fields, cmd_key example). **Zero rejections.**
+- → **v1.9, commit `34ece5e`** (D-v).
+- Infra progression: r4 unloader → r6 probe-bug → r7 OOM → r8 timeout.
+  Each round isolated and fixed the previous blocker; this one is a config
+  number (7200s).
+- Record: `tools/loop-guard/audit/round8-findings.md`.
+
+## Round 9 (launching — rotated pass, termination candidate)
+
+- Same rotation: P1/P3/P4 Gemma, P2 Qwen LAST. Diff: `c3f555f..34ece5e`
+  (the D-v fold).
+- P2 at `--lane-timeout 7200` (all lanes; harmless for Gemma, needed for
+  Qwen). If P2 completes + zero crit/high + family gate → **plan audit
+  terminates** → oracle.
