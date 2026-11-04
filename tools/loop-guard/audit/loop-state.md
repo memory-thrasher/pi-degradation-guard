@@ -160,16 +160,27 @@ default claude family is unusable here — standing rule 2026-10-17/18).
   document consistency sweep: A1.3→A1.4 renumber, Goal-3 "generated" →
   fixed-template wording, E6 newSession qualification, D-g cross-ref).
 
-## Round 3 (launching)
+## Round 3 (DONE — 2026-11-04 18:18–19:49 UTC, 151 min)
 
-- First clean-round candidate. Diff under review: `dd16030..2bc281a`
-  (v1.1→v1.2 folds).
-- Lanes: P1 on Q4 (cold-read — the lens that found the crit; minimal Q4
-  exposure given the day's instability), P2/P3/P4 on Gemma (P4 = family B,
-  mandatory). 3600 s lane-timeout (Q4 slowness lesson). Fixed runner
-  (B1/B2) — attempt-1 exits visible, recovery reachable.
-- Termination rule (unchanged): zero high-or-above in this full round, then
-  one rotated-lens round also clean, then oracle.
+- All 4 lanes ok; second-family gate SATISFIED. Zero crit/high in a full
+  round → **termination condition 1 MET**.
+- P1 (Q4): 4 med + 4 low — ALL valid, applied as D-p (incl. a v1.2 fold
+  error of mine: `sendUserMessage` pinned without the
+  `expandPromptTemplates: true` option the docs require). P2 (Gemma): 2 med
+  — BOTH REJECTED with direct re-verification (usage.output=212,884 verbatim
+  in the session file; 677 = parsed cycle-lines vs a line-grep). P3/P4: clean.
+- Applied → **v1.3, commit `a7d04c0`**. Adjudication record:
+  `tools/loop-guard/audit/round3-findings.md`.
+
+## Round 4 (rotated-lens round — launching)
+
+- Per process-standards 03 ("rotated or reframed lenses … also comes back
+  clean"; "first clean pass is not done"): rotate the lens↔model assignment —
+  P1 (cold-read, highest-yield lens) → Gemma; P2 (data-claims) → Qwen;
+  P3/P4 keep lenses (Gemma). Family gate: P2 (Qwen) ok + any Gemma ok.
+- Diff under review: `2bc281a..a7d04c0` (v1.2→v1.3 folds).
+- If this round comes back zero crit/high → plan audit terminates → oracle
+  (written acceptance summary + final report to owner).
 
 ## Banked / applied rulings
 
