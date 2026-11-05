@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.10 — 2026-11-04. Plan of record (authoritative copy: this file).
+v1.11 — 2026-11-04. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -31,11 +31,19 @@ Practice: `process-standards-export/` (02 planning loop, 10 verification,
 
 ## Status (2026-11-04)
 
-**PLAN AUDIT TERMINATED — v1.10 (final). Termination pair established: round 5 (clean full round) + round 9 (clean rotated pass: all 4 lanes ok, zero high, second-family gate SATISFIED, P2/Qwen completed in 32m17s and independently re-verified E1–E14). Round-9's 6 med rulings applied as the final fold (D-w, wording/precision only — no mechanism, rule, or fork changes).**
-Next: Wave 0 build (WS0 probe → WS1 port + diff-test) — pending owner confirm-me flags (D-b R4 promotion, D-c parent-session load). Oracle: `tools/loop-guard/audit/ORACLE.md`.
+**PLAN AUDIT TERMINATED — v1.10 (final audit fold; termination pair: round 5 clean full round + round 9 clean rotated pass; P2/Qwen independently re-verified E1–E14; Oracle: `tools/loop-guard/audit/ORACLE.md`).**
+**POST-AUDIT OWNER DIRECTION (2026-11-04, D-x/D-y)** reshapes the action layer:
+product config = EXACTLY 3 keys (`degradation_watch` / `degradation_nudge_recurrence` /
+`degradation_nudge_prompt`); action ladder = **nudge → abort** with DERIVED state (scan
+history for the nudge prose — the session is its own state, no stored budget); the
+owner's proven manual recovery prompt is the default nudge; **handoff deferred**; shadow
+demoted from product mode to build-stage verification. Configuration is user preference,
+not a product decision (owner's words) — file + env (CLI-level) + in-session wiring for all three.
+**v1.11 = current plan of record.** Next: Wave 0 build (WS0 probes → WS1 port +
+diff-test → WS2 report-only A1 → WS3 nudge/abort A2 → owner flips `degradation_watch: on`).
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
-is the only artifact). No lane config changes in this plan. Owner confirm-me
-flags (§13) still open.
+is the only artifact). No lane config changes in this plan. No open confirm-mes (§13
+resolved by the owner direction).
 
 ---
 
@@ -43,8 +51,13 @@ flags (§13) still open.
 
 Owner ruling (2026-11-02): auto-termination of degenerate lanes "belongs in the
 pi harness itself"; external-daemon kill is "messy". Approved direction:
-in-harness `loop-guard` extension (deterministic detection → `ctx.abort()` →
-optional fresh-session handoff), watchdog retained as backstop.
+in-harness `loop-guard` extension (deterministic detection → nudge → abort;
+fresh-session handoff deferred, D-y), watchdog retained as backstop. Owner
+direction 2026-11-04 (D-x): the action layer is re-shaped around the owner's own
+proven manual recovery prompt — "You seem to be stuck in a loop. Knock it off." (E2
+recovered after a variant) — as a generic, user-configurable nudge with a
+token-window recurrence rule (re-nudge after N clean tokens; abort + loud inside
+the window), and "fail open and loudly" on recurrence.
 
 Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 
@@ -68,16 +81,21 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 ## 2. Goals / non-goals
 
 **Goals**
-1. Deterministic in-harness detection of the three verified degeneration
-   shapes (R1 verbatim attractor, R2 thinking-stall, R5 action loop) plus R4
-   thinking-burn, in every pi session (lanes + interactive), no LLM in the loop.
-2. On strong signal: stop the run (`ctx.abort()`) and leave an unambiguous log
-   + signal artifact for post-mortem.
-3. Optional (owner-gated) automatic recovery: fresh session + handoff prompt
-   (fixed template + evidence + anti-loop directive — our standing rule,
-   mechanized; D-d, no free generation).
-4. Shadow mode first; promotion to acting modes only after measured
-   zero-false-positive on real traffic.
+1. Deterministic in-harness detection of the verified degeneration shapes (R1
+   verbatim attractor, R2 thinking-stall, R5 action loop, R4 thinking-burn), in
+   every pi session (lanes + interactive, per `degradation_watch`), no LLM in
+   the loop.
+2. On strong signal: **nudge once per window** — the owner's proven manual
+   recovery, mechanized (user message, user-configurable prose) — and on
+   recurrence inside the window **abort** (`ctx.abort()`) + loud signal;
+   unambiguous log + signal artifact for post-mortem.
+3. Configuration as user preference, not product decision (owner 2026-11-04):
+   exactly 3 keys (`degradation_watch` / `degradation_nudge_recurrence` /
+   `degradation_nudge_prompt`), each overridable at CLI level (env) and in-session
+   (`/degradation` command); precedence in-session > env > file > default.
+4. Proven-before-trusted as BUILD-STAGE verification, not a product mode:
+   differential test + report-only lane runs (internal hook) before the first
+   enabled deployment (D-x).
 
 **Non-goals**
 - No model-side fix (sampling/thinking config already applied separately).
@@ -86,6 +104,11 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
   generations).
 - No changes to llama.cpp, router, planner.
 - No killing of *processes* (the extension cannot and will not; backstop does).
+- **No fresh-session handoff — for now** (D-y, owner 2026-11-04): instruction
+  quality may degrade after a few firings and cross-session tracking is an
+  annoyance; deferred as a future wave behind a new owner gate. The verified
+  facts (E12 command-context-only `ctx.newSession()`, `expandPromptTemplates`
+  dispatch, template constraints) remain in the record for revival.
 
 ## 3. Design
 
@@ -178,53 +201,58 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
 - **`tool_execution_end`**: fallback/verification path for R5 pairs (E8:
   truncation-failed calls only appear here).
 
-### 3.4 Action ladder (config `mode`, owner-gated promotions)
+### 3.4 Action ladder: nudge → abort (owner-directed 2026-11-04, D-x; handoff deferred, D-y)
 
-| mode | on strong signal |
-|---|---|
-| `shadow` (default at install) | log + signal file only. Never touches the run. |
-| `abort` | + `ctx.abort()` if a run is active — mid-stream (the `message_end` path, only if WS0 proved deltas) stops the CURRENT turn; from `turn_end` it stops the NEXT turn from starting (the loop's actual time sink; WS0(c) pins the exact mechanism); log |
-| `handoff` | **includes the `abort` row's behavior** (required: in an R5 action loop every turn ends with a tool call, so `agent_settled` — and hence the handoff command — never fires unless the loop is first aborted; round 5 P1-F1) + fresh session via a registered guard command (e.g. `/loop-guard-handoff`): the event path (`turn_end`) records the pending handoff (evidence + rule hits, state file) and, on `agent_settled`, queues the command via `pi.sendUserMessage("/loop-guard-handoff", { expandPromptTemplates: true })` (installed docs:1559/1563 - **without that option the text reaches the model as a plain user message and no command dispatches**); the **command handler** calls `ctx.newSession()` (E12: session-control methods are command-context-only - calling `ctx.newSession()` from an event handler can deadlock). Handoff prompt = fixed template + deterministic excerpt of the last clean message (the last assistant message with visible text before the degenerate turn — excerpt source = the concatenation of its `type: "text"` blocks only (thinking blocks EXCLUDED — round 6 P1-F4), then **its last 2000 chars** (tail, not head — the wrap-up content; round 5 P1-F4); if none, the last user message - no model call, D-d) + rule-hit evidence + anti-loop directive ("stop re-verifying already-verified items; ship the report with the evidence you have - the AGENTS.md standing rule in the lane cwd"). **No model call in prompt construction** (D-d); from official `handoff.ts` only the `newSession` mechanics are borrowed - not its LLM-generated summary (which also requires an interactive TUI) |
+**Product config: EXACTLY 3 keys** (`~/.pi/agent/extensions/loop-guard/config.json`).
+Vocabulary = the failure case ("degradation") and its solutions ("nudge" /
+"abort") — no per-rule identifiers in config (owner item 1; the old D-b
+per-rule question is subsumed: every strong rule goes through the same ladder):
 
-Action ladder invariants (process standards 04/11):
-- **fail-open**: every handler body in try/catch; on internal error → log +
-  pass through. A guard must never crash or slow a healthy lane.
-- **anti-flap**: ≤ 1 action per session per 600 s. The flap decision is
-  **per-process in-memory only**; `loop-guard-state.json` (extension dir) is
-  an append-only post-mortem record of actions (`{ts, mode, rules, reason}`)
-  and is NEVER consulted for flap decisions — cross-lane coupling is
-  deliberately out (a genuine second degeneration 60 s after the first must
-  still be cut).
-- **lineage**: the guard only acts on the session it is loaded in (no process
-  discovery, no external kills — structurally satisfies "kill by recorded PID
-  only").
-- **no self-amplification**: guard never queues a follow-up that could itself
-  degenerate; handoff prompt is fixed template + evidence, no free generation
-  of instructions (E10 lesson).
-- **mode-change applicability** (round-1 finding D-g; restated v1.2, D-l):
-  config schema (pinned round 8 P1-F1) = exactly `{ enabled: boolean, mode:
-  "shadow" | "abort" | "handoff" }` — no other keys; rule constants are
-  detect.py's, not configurable (threshold review goes via WS5 metrics, not
-  config). The guard re-reads `config.json` on every `turn_end` evaluation (pinned in
-  WS2 — no cached mode), so a `mode` edit applies from the lane's NEXT turn
-  with no reload. Extension *code* changes still load at session start or via
-  `/reload` (hot-reload of auto-discovered extensions, installed docs line 9;
-  `ctx.reload()` runs the same flow) — `/reload` needs the session idle, so it
-  cannot cut an in-flight generation either. Operator expectation trap
-  (unchanged): flipping shadow→abort does nothing to a generation that is
-  currently in flight. Immediate intervention on a running lane = manual
-  interrupt (`subagent_interrupt` / the watchdog), independent of mode.
+| key | type | default | meaning |
+|---|---|---|---|
+| `degradation_watch` | `"on" \| "subagents" \| "off"` | `"on"` (owner's D-c yes) | `on` = watch every session (main + subagents); `subagents` = subagent instances only — the main/interactive session runs with the guard off (owner: "when subagents, main sets to off when starting the subagent instance"); `off` = nowhere. **Per-instance self-detection** (WS0(d) pins the exact predicate): the spawner sets `PI_SUBAGENT_NAME=<name>` in each child's env (verified in installed source, `pi-interactive-subagents` line 1834; session dir `~/.pi/subagent-sessions/…` corroborates) ⇒ the extension enables itself iff `watch=on`, or `watch=subagents` AND it is a subagent instance. No launch-time write needed — the value describes the split, the instance detects its side. |
+| `degradation_nudge_recurrence` | integer tokens | `20000` (owner-confirmed) | the re-nudge window, in tokens. `< 0` = **no nudge at all** — every degradation goes straight to abort (the old hard-abort behavior, now a config value). |
+| `degradation_nudge_prompt` | prose | `You seem to be caught in a loop. Reassess your task and methodology to pursue it directly.` | exact text sent as a user message on nudge. Owner-composed 2026-11-04 — deliberately GENERIC (owner item 3: not every loop is a finalization/re-verify shape; no flow-specific framing) and generalizing the proven manual line "You seem to be stuck in a loop. Knock it off." (E2 recovered after a variant). User preference, not a product decision. |
+
+**Wiring for all three** (owner: config file, CLI override, in-session):
+- **File**: `config.json` as above; re-read on every `turn_end` evaluation (D-l pin — no cached config), so any edit applies from the session's NEXT turn with no reload.
+- **CLI level** = env vars `DEGRADATION_WATCH`, `DEGRADATION_NUDGE_RECURRENCE`, `DEGRADATION_NUDGE_PROMPT` — the honest CLI override (pi parses arguments before extensions load, so an extension cannot register real CLI flags; WS0(e) records whether the CLI even tolerates unknown `--flags`, for the record).
+- **In-session**: registered command `/degradation` — `status` / `watch on|subagents|off` / `nudge-recurrence N` / `nudge-prompt "…"` — runtime-scoped by default, `persist` flag writes `config.json`.
+- **Precedence**: in-session (runtime) > env > config file > built-in default.
+- Rule constants (thresholds, window units) remain detect.py's, not configurable — threshold review goes via WS5 metrics, not config (round-8 pin, retained).
+
+**Decision rule — derived, NO stored state** (owner item 2: the conversation history is the state; my earlier stored nudge-budget state machine is superseded as unnecessary):
+
+On a DEGENERATE verdict (R1 ∨ R2 ∨ R4 ∨ R5 — R3 stays report-only and NEVER action-triggers; in particular a turn the guard itself aborted can match R3, and the guard's own abort must not re-trigger it):
+1. `degradation_nudge_recurrence < 0` → **ABORT** + loud.
+2. else: scan the last `degradation_nudge_recurrence` tokens of session history (the guard's existing rolling window — no new state) for an **EXACT copy of the currently-configured nudge prose** (a guard nudge appears in history as a user message it sent):
+   - **absent** → **NUDGE**: `pi.sendUserMessage(nudge_prompt)` — prose, NOT a command (no `expandPromptTemplates`), called from the `turn_end` handler. **The nudge does not stop the in-flight turn**: it is delivered at turn_end, after the degenerate turn has completed (bounded by the 49,152 per-turn `maxTokens` cap, post-E1 config) and it shapes the NEXT turn. This is the owner's proven manual flow, mechanized: notice loop → send prompt → model reassesses.
+   - **present** (a nudge is still inside its window) → **ABORT** + loud.
+**Structural rate limit**: nudges are ≥ `degradation_nudge_recurrence` tokens apart — derived from the scan, never stored. A degeneration > N tokens after the last nudge → **re-nudge** (owner item 4: an endless >N-token nudge cycle is a minimal risk unless N is misconfigured low — user error; the log records every nudge for visibility). A HUMAN nudge with the same prose counts as a nudge (recurrence inside the window then aborts — the desired property). Accepted false positive (owner's call): the exact prose materializing in legit work would be an astronomically remote scan hit; the prose being user-configurable is the escape hatch.
+
+**ABORT** = a `ctx.abort()` CALL from the handler (WS0(b)/(c) pin the observables: cut turn's `stopReason` + extra `turn_end` count + `outcome`).
+
+**Loud** (every abort; nudges logged for visibility): distinct log line + the `loop-guard-signal.txt` last-action block carrying `action`, fired rule + trigger, `nudge_distance_tokens` (tokens since the last nudge prose in history; `-1` if none), `reloop: true|false`. **"Fail open and loudly"** (owner): beyond the abort the guard takes NO further action on that session — no re-nudge inside the window, no handoff, no retry loop; the human decides the next step (the owner's proven flow: abort → human looks → human prompt). The old 600 s anti-flap rule is **subsumed and removed**: a nudge cannot fire more than once per window by construction, and an abort fires at most once per degeneration verdict (i.e. once per turn boundary). `loop-guard-state.json` (extension dir) remains an append-only post-mortem action record (`{ts, watch, rules, action, nudge_distance_tokens, reason}`) — never consulted for decisions (D-p pin retained).
+
+**Action ladder invariants** (process standards 04/11, retained):
+- **fail-open**: every handler body in try/catch; on internal error → log + pass through. A guard must never crash or slow a healthy lane.
+- **lineage**: the guard only acts on the session it is loaded in (no process discovery, no external kills — structurally satisfies "kill by recorded PID only").
+- **no self-amplification**: the nudge is a fixed, user-configurable prose string — no generation of instructions (E10 lesson). The generic wording is itself the false-positive safety: "reassess your task and methodology" is harmless to a healthy agent mid-legit-work (owner item 3's point, adopted).
+- **config-change applicability** (D-g/D-l, restated): config + env re-read per `turn_end`; extension *code* changes load at session start or via `/reload` (idle-only — cannot cut an in-flight generation). Immediate intervention on a running lane = manual interrupt (`subagent_interrupt` / the watchdog), independent of config.
+
+**Deferred — HANDOFF (D-y, owner "for now")**: fresh-session handoff (registered command + `ctx.newSession()` + fixed-template prompt) is REMOVED from scope: "it's more complex than it seems because we might degrade the instruction quality after it fires a few times, and tracking it across sessions would be an annoyance" (owner). Verified facts stay in the record for revival: `ctx.newSession()` command-context-only (E12); `sendUserMessage` command dispatch needs `expandPromptTemplates: true` (D-p); the template must not direct continuation of the degenerate work and must identify the incident (D-u). Revival = future wave, new owner gate.
 
 ### 3.5 Logging and artifacts
 
 - `~/.pi/agent/extensions/loop-guard/loop-guard.log` — append-only JSONL:
-  `{ts, pi_version, mode, session, event, verdict, rules:{R1..}, stats, action, detail}` — `event` = the lifecycle event name as a string (e.g. `turn_end`); `rules` = object mapping each FIRED rule id → its trigger detail string (e.g. `{"R1": "×29 'atus=clean…'", "R4": "burn 7962 chars"}`; unfired rules omitted — round 9 P1-F3); `stats` = the numbers (e.g. `{"r1_max": 29, "r4_chars": 7962, "r5_run": 30}` — disjoint from `rules`: rules = trigger strings, stats = numbers); `detail` = one human-readable line naming what fired (e.g. `R1 attractor ×29 'atus=clean…'`), empty string when verdict=CLEAN (round 9 P1-F2).
+  `{ts, pi_version, watch, session, event, verdict, rules:{R1..}, stats, action, nudge_distance_tokens, detail}` — `watch` = the effective `degradation_watch` value (D-x); `event` = the lifecycle event name as a string (e.g. `turn_end`); `rules` = object mapping each FIRED rule id → its trigger detail string (e.g. `{"R1": "×29 'atus=clean…'", "R4": "burn 7962 chars"}`; unfired rules omitted — round 9 P1-F3); `stats` = the numbers (e.g. `{"r1_max": 29, "r4_chars": 7962, "r5_run": 30}` — disjoint from `rules`: rules = trigger strings, stats = numbers); `detail` = one human-readable line naming what fired (e.g. `R1 attractor ×29 'atus=clean…'`), empty string when verdict=CLEAN (round 9 P1-F2); `action` ∈ {`none` (log only), `nudge`, `abort`}; `nudge_distance_tokens` = tokens since the last nudge prose in history (`-1` if none) — the derived-state readout (D-x).
 - `~/projects/pi/tools/k2-loop-test/loop-guard-signal.txt` — last-action
   block (plain text, ≤ 8 lines: timestamp; lane/session id; fired rule +
-  trigger (e.g. `R1 attractor ×29`); verdict; mode; action taken (log /
-  abort / handoff); pointer to the state-file line — format pinned round 7
-  P1-F2; operator/orchestrator reads it after an incident — same convention
-  as the existing `watch-gemma-signal.txt`).
+  trigger (e.g. `R1 attractor ×29`); verdict; watch value; action taken (log /
+  nudge / abort) + `nudge_distance_tokens` + `reloop: true|false`; pointer to
+  the state-file line — format pinned round 7 P1-F2, extended D-x;
+  operator/orchestrator reads it after an incident — same convention as the
+  existing `watch-gemma-signal.txt`).
 - Detector is pure: `evaluate(sessionLines) → verdict` exported separately so
   the diff-test can drive it directly without a pi process.
 
@@ -240,32 +268,33 @@ set / oracle per workstream.
   relied on it").
   - Files: `tools/loop-guard/probe-events.ts` (tiny throwaway extension that
     logs raw `message_update`/`message_end`/`turn_end`/`tool_execution_end`
-    payloads to a file; it also registers a `/probe-handoff` command
-    **whose handler calls `ctx.newSession({ setup, withSession })` and records
-    the result shape, cwd, and the new session file path** (round 5 P1-F2:
-    without that, probe item (d) is unobservable), sends
-    `pi.sendUserMessage("/probe-handoff", { expandPromptTemplates: true })`
-    from `agent_settled`, and calls `ctx.abort()` from a `turn_end` handler —
-    **so every item below is OBSERVABLE in one headless run**. The mid-stream
-    abort point for item (c) is the `message_end` path — exercised only if
-    WS0(b) proved deltas arrive; otherwise (c) records the `turn_end`-only
-    mechanism, which is what v1 ships), one short host-side pi session to run
-    it.
+    payloads to a file; calls `ctx.abort()` from a `turn_end` handler and
+    `pi.sendUserMessage(<prose>)` from a `turn_end` handler — **so every item
+    below is OBSERVABLE in one headless run**; the handoff-command probe items
+    are REMOVED with handoff (D-y); plus one spawned subagent lane for item
+    (e)), one short host-side pi session to run it.
   - Oracle: written `PROBE-RESULTS.md` stating (a) does streaming expose
-    thinking deltas + when, (b) exact `turn_end` field names, (c) `ctx.abort()`
-    behavior at BOTH lifecycle points — mid-stream AND from a `turn_end`
-    boundary handler on a turn that ended with tool calls (the installed
-    agent loop computes its continuation flag before the finish-turn hooks,
-    so a turn_end abort is expected to surface as the next provider request
-    failing on the aborted signal with an extra `stopReason: "aborted"/
-    "error"` turn — verify, do not assume; record how many extra
-    `turn_end` events fire and with what `outcome`), (d) `ctx.newSession(
-    options?)` shape/cwd semantics **from a command handler** (E12
-    call-context), (e) the command-queue pattern — event path records,
-    `agent_settled` → `pi.sendUserMessage("/loop-guard-handoff", {
-    expandPromptTemplates: true })` → command handler — observed in a real
-    headless session. D-a closes on this evidence; **D-b remains owner-gated
-    (§13)** — WS1's fixture and oracle pre-bake the recommended yes.
+    thinking deltas + when (the mid-stream cut remains deferred regardless),
+    (b) exact `turn_end` field names + the `stopReason` values observed,
+    (c) `ctx.abort()` behavior from a `turn_end` boundary handler on a turn
+    that ended with tool calls (the installed agent loop computes its
+    continuation flag before the finish-turn hooks, so a turn_end abort is
+    expected to surface as the next provider request failing on the aborted
+    signal with an extra `stopReason: "aborted"/"error"` turn — verify, do
+    not assume; record how many extra `turn_end` events fire and with what
+    `outcome`), (d) **nudge delivery**: `pi.sendUserMessage(prose)` called
+    from a `turn_end` handler — where it lands in the session file (a new
+    user message?), how the model's NEXT turn looks in response; ALSO called
+    during an active run — queued vs interrupted (for the record; v1 only
+    calls from turn_end), (e) **subagent self-detection**: in a spawned
+    subagent lane — is `PI_SUBAGENT_NAME` present in the child env (spawner
+    source line 1834) and absent in main; is the session path under
+    `~/.pi/subagent-sessions/` — pin the exact predicate for
+    `degradation_watch: "subagents"`, (f) (record) does the pi CLI tolerate
+    unknown `--flags` — for the env-var-vs-CLI-flag story (§3.4). The
+    decision rule's unproven primitives (abort observables, nudge delivery,
+    scope predicate) close on this evidence; D-x is owner-directed — no
+    owner gate remains in WS0.
 - WS1 `port-detector`: TS port of detect.py (pure module, no pi imports).
   - Files: `~/.pi/agent/extensions/loop-guard/detector.ts`,
     `tools/loop-guard/diff-test.sh`, `tools/loop-guard/fixtures/` (6 files:
@@ -301,11 +330,18 @@ set / oracle per workstream.
     OR — invisible on any R1-bearing fixture. (A clean result from an
     unverified detector is evidence of nothing — 10.)
 
-**Wave 1 — shadow extension (banked = acceptance A1)**
-- WS2 `shadow`: extension wiring (config, logging, state, `turn_end` handler
-  calling the pure detector), mode=shadow, fail-open guards. Config is
-  re-read on every `turn_end` evaluation (D-l pin; no cached mode).
+**Wave 1 — report-only extension (banked = acceptance A1)**
+- WS2 `wiring`: extension wiring — config (the 3 keys + env overrides + the
+  `/degradation` command), logging, per-instance scope self-detection (WS0(e)
+  predicate), `turn_end` handler calling the pure detector + the §3.4 decision
+  rule, fail-open guards. Ships with `degradation_watch: "off"` until A1+A2
+  are green; the report-only stage runs under the internal env hook
+  `LOOP_GUARD_REPORT_ONLY=1` (log + signal, zero actions — a TEST HOOK, not a
+  product config value; same pattern as `LOOP_GUARD_SELF_BREAK=1`). Config is
+  re-read on every `turn_end` evaluation (D-l pin; no cached config).
   - Files: `~/.pi/agent/extensions/loop-guard/index.ts`, `config.json`,
+    `{ "degradation_watch": "off", "degradation_nudge_recurrence": 20000,
+    "degradation_nudge_prompt": "<default prose>" }` at install),
     `~/projects/pi/tools/loop-guard/README.md` (runbook), and the E11 lane-
     load registration line in
     `~/.pi/agent/extensions/pi-interactive-subagents/config.json`
@@ -313,25 +349,18 @@ set / oracle per workstream.
     discovery.
   - Oracle: A1 below.
 
-**Wave 2 — acting (owner gates each promotion)**
-- WS3 `abort`: mode=abort behind config; mid-stream cut only if WS0 proved
-  deltas (else turn_end abort — still stops the *next* turn).
-  - Oracle: A2 (live bait + live clean, owner-run lane).
-- WS4 `handoff`: mode=handoff with fixed-template handoff prompt. The
-  loop-guard extension **registers the `/loop-guard-handoff` command**
-  (command registration is part of WS4 — it is what makes the name available
-  for `sendUserMessage` dispatch; §3.4 names it, WS4 builds it — round 6
-  P1-F1). The template's surrounding text (greeting/framing around excerpt +
-  evidence + directive) is a WS4 deliverable (fixed, deterministic, no model
-  call) under two constraints (round 7 P1-F1): it must NOT direct the fresh
-  lane to continue the degenerate work (that would re-trigger the loop) and
-  it must identify the incident (lane/session id, rules fired, time). The
-  rule-hit evidence block = one line per fired rule: rule id + trigger (e.g.
-  `R1 attractor ×29`, `R5 run=30 cmd=bash:grep …`). A3's behavior oracle is
-  the check.
-  - Oracle: A3 (degenerate lane recovers into a fresh session that ships a
-    coherent wrap-up; fresh session id ≠ degenerate id — the standing rule,
-    mechanized).
+**Wave 2 — acting (nudge + abort)**
+- WS3 `nudge-abort`: the action path live — `degradation_watch: "on"` in the
+  test scope; decision rule per §3.4 (derived prose scan; nudge / abort /
+  loud); mid-stream cut only if WS0(a) proved deltas (else turn_end-only,
+  as v1.10).
+  - Oracle: A2 below (nudge bait + escalation bait + no-nudge mode + clean
+    control + scope split + env override).
+- WS4 — **deferred (D-y)**: `handoff` is out of scope "for now" (owner).
+  Revival = future wave: registered `/loop-guard-handoff` command, command-
+  handler `ctx.newSession()` (E12), fixed template under the round-7
+  constraints, A3-style acceptance — all verified facts pinned in §3.4
+  Deferred + the decision register.
 
 **Wave 3 — hardening (optional, if traffic warrants)**
 - WS5 `metrics`: weekly summary script over the log (hits by rule, FP
@@ -339,48 +368,60 @@ set / oracle per workstream.
 
 ## 5. Acceptance tests (falsifiable)
 
-- **A1 shadow correctness** (Wave 1 bank):
+- **A1 report-only correctness** (Wave 1 bank; `degradation_watch: "off"` +
+  internal hook `LOOP_GUARD_REPORT_ONLY=1`):
   1. Differential test green on all 6 fixtures (incl. borderline h3 = CLEAN,
      and r4-only = DEGENERATE-by-promotion where detect.py itself says CLEAN).
-  2. ≥ 3 real lanes run under shadow (mix of worker/review); log shows correct
-     verdicts per lane (CLEAN lanes CLEAN; any degenerate lane flagged with the
-     right rule); **zero actions, zero latency perturbation observable**
-     (lane wall times normal); **the guard provably loaded in each lane**
-     (E11: a `loop-guard` load/log line present in each lane session — if the
-     log contains zero lane entries, the `subagentExtensions` enumeration is
-     missing; that is an A1 failure, not a pass on silence).
-  3. **Shadow-mode bait** (self-contained; no reliance on natural degeneration):
-     a 4th lane run with the finalization-shape bait (finalization = the
-     lane's report/wrap-up phase — the phase in which E1 and E2 degenerated;
-     E1/E2 shape, owner-run)
-     in mode=shadow — the log MUST show a DEGENERATE verdict with the right
-     rule(s) and zero actions (shadow never acts).
+  2. ≥ 3 real lanes run under report-only (mix of worker/review); log shows
+     correct verdicts per lane (CLEAN lanes CLEAN; any degenerate lane
+     flagged with the right rule); **zero actions, zero latency perturbation
+     observable** (lane wall times normal); **the guard provably loaded in
+     each lane** (E11: a `loop-guard` load/log line present in each lane
+     session — if the log contains zero lane entries, the
+     `subagentExtensions` enumeration is missing; that is an A1 failure, not
+     a pass on silence).
+  3. **Report-only bait** (self-contained; no reliance on natural
+     degeneration): a 4th lane run with the finalization-shape bait
+     (finalization = the lane's report/wrap-up phase — the phase in which E1
+     and E2 degenerated; E1/E2 shape) — the log MUST show a DEGENERATE
+     verdict with the right rule(s) and zero actions (report-only never
+     acts).
   4. Kill-test of fail-open: a deliberately broken detector build
      (`LOOP_GUARD_SELF_BREAK=1`, the named env flag both the test harness and
      the extension read) logs the error, lane completes normally.
-- **A2 abort** (Wave 2 bank, owner-gated):
-  1. Bait lane (prompt reproducing finalization, host-run): guard fires, run
-     stopped, signal file written; **the abort mechanism verified per WS0(c)**
-     (round 8 P4-1): record the cut turn's `stopReason` (`aborted` vs
-     `length`) and the number of extra `turn_end` events after the cut — the
-     HOW of the abort, not just the fact. (Mechanism, pinned round 9 P1-F5: a
-     `ctx.abort()` CALL from the handler — the documented API, not a thrown
-     error; the mid-stream invocation exists only if WS0(b) proved deltas,
-     otherwise the `turn_end` handler makes the same call.) Burn SLA conditional on the WS0 outcome:
-     if the mid-stream cut is live (deltas proven), total burn ≤ 2 min (vs
-     59 min, E1); under turn_end-only v1 the gate criterion is instead — burn
-     turn completes under the 49,152 cap (post-E1 config), next turn cut,
-     signal written, actual burn wall recorded (expected ~15 min at E1's
-     ~3,600 tok/min rate) — the 2-min figure does not apply.
-  2. Clean control lane (a normal small task): completes, **no** guard
-     action in log (false positive = wave failure, not a note).
-- **A3 handoff** (Wave 2 bank, owner-gated — WS4 sits in Wave 2):
-  1. Bait lane: fresh session spawned, handoff prompt contains evidence +
-     anti-loop line — **evidence block format checked against §3.4** (round 8
-     P4-2: one line per fired rule: rule id + trigger) — fresh lane ships a
-     coherent report; no re-degeneration on the handoff (if it degenerates
-     again, that is a model fact to record, not a guard bug — the guard must
-     still cut it).
+- **A2 nudge + abort** (Wave 2 bank; `degradation_watch: "on"` in the test
+  scope):
+  1. **Nudge bait** (prompt reproducing finalization, host-run): the
+     degenerate turn completes (bounded by the 49,152 cap; actual wall
+     recorded), then the NUDGE is delivered — the configured prose visible
+     **VERBATIM as a user message in the session file** (WS0(d) delivery
+     shape) — and the model either recovers (completes a coherent report) or
+     degenerates again. Log trace correct (`action: nudge`,
+     `nudge_distance_tokens: -1`); signal block written.
+  2. **Escalation bait** (same prompt shape, `degradation_nudge_recurrence:
+     500`): nudge → re-degeneration inside the window → **ABORT** — the
+     abort mechanism verified per WS0(c) (round 8 P4-1): record the cut
+     turn's `stopReason` (`aborted` vs `length`) and the number of extra
+     `turn_end` events after the cut — the HOW, not just the fact (round 9
+     P1-F5: a `ctx.abort()` CALL from the handler). Signal block carries
+     `reloop: true` + the nudge distance; **"fail open and loudly" observed**:
+     no further guard action on the session after the abort.
+  3. **No-nudge mode** (`degradation_nudge_recurrence: -1`): degeneration →
+     direct ABORT; no nudge prose anywhere in the session file.
+  4. **Clean control** (a normal small task, watch=`on`): completes, **no**
+     guard action in log (false positive = wave failure, not a note).
+  5. **Scope split** (`degradation_watch: "subagents"`): the main interactive
+     session shows the guard off (no load/action lines); a spawned subagent
+     lane shows it on (item-2 behavior in the lane). The WS0(e) predicate is
+     what makes this pass — if the predicate is wrong, this item is the
+     falsifier.
+  6. **Env override**: `DEGRADATION_WATCH=off` with config `on` → guard
+     fully off (no load/action lines anywhere); a
+     `DEGRADATION_NUDGE_RECURRENCE` override observed in the log's watch /
+     distance fields.
+- **A3 — deferred (D-y)**: handoff acceptance moves with handoff to its
+  revival wave (registered command + command-handler `ctx.newSession()` +
+  template constraints per §3.4 Deferred).
 
 ## 6. Test strategy notes
 
@@ -389,7 +430,7 @@ set / oracle per workstream.
   contain no secrets (local-model sessions), verified by `secret-scan.sh`
   before commit to the fixtures dir.
 - Re-verify (10): after any pi version bump, re-run the differential test +
-  one shadow lane before trusting.
+  one report-only lane (A1-style) before trusting.
 - The guard's own log lines are greppable by the existing watchdog script if
   ever wanted for correlation (no dependency either way).
 - **Verdict precedence during a live incident (union rule):** either the
@@ -401,10 +442,14 @@ set / oracle per workstream.
 
 ## 7. Rollout sequence
 
-1. Owner approves plan (confirm-me §13).
-2. Wave 0 + Wave 1 built by me; A1 run; report with evidence.
-3. **Owner gate 1**: promote to `abort` (config edit, one line). A2 run.
-4. **Owner gate 2**: promote to `handoff`. A3 run.
+1. Owner directs the design (DONE — D-x/D-y, 2026-11-04).
+2. Wave 0 (WS0 probes + WS1 port + differential test) + Wave 1 (WS2 wiring)
+   built; A1 (report-only) run; report with evidence.
+3. Wave 2 (WS3); A2 (nudge/abort + scope + env) run; report with evidence.
+4. **Owner gate (one flip)**: `degradation_watch` → `on` (pre-committed via
+   the D-c yes) or `subagents` — one config line, or `/degradation watch on`,
+   or `DEGRADATION_WATCH=on` at launch.
+5. (Handoff revival, if ever: separate wave + separate gate — D-y.)
 5. Watchdog remains enabled as backstop (E9). Daemon kill plan remains filed,
    demoted to "backstop-of-the-backstop".
 6. **Failure tree** (round-1 finding, applied v1.1): any A-test failure STOPS
@@ -414,38 +459,47 @@ set / oracle per workstream.
      fix `detector.ts`, re-run A1.1 from scratch.
    - A1.1 red on r4-only (verdict stays CLEAN) → the promotion is missing from
      the verdict OR: D-f regression, wave failure until fixed.
-   - A1.2 false positive on a CLEAN lane → wave failure: roll back to shadow
-     (or disable), threshold review against E5, no promotion.
-   - A1.2.3 bait lane NOT flagged in shadow (log shows no DEGENERATE) →
+   - A1.2 false positive on a CLEAN lane → wave failure: `degradation_watch:
+     off`, threshold review against E5, no enable.
+   - A1.3 bait lane NOT flagged in report-only (log shows no DEGENERATE) →
      detector-wiring / event-shape bug (A1.1 green means the detector itself
      works standalone): check the `turn_end` handler wiring and field mapping
      (WS0(b)); fix and re-run from scratch. If the bait did not degenerate at
-     all → inconclusive (not a pass); re-bait once (as A2).
+     all → inconclusive (not a pass); re-bait once (as A2.1).
    - A1.4 kill-test failure (broken detector crashes/slowes the lane) → wave
      failure: fail-open wiring is the guard's core contract.
-   - A2 bait does not reproduce → A2 is **inconclusive** (not a pass, per §9);
-     re-bait once with a different prompt shape; if still no reproduction,
-     report honestly (14) and hold the abort gate.
-   - A2 clean-control false positive → wave failure (as A1.2).
+   - A2.1 nudge prose NOT visible verbatim as a user message in the session
+     file → `sendUserMessage` wiring bug (wrong call site, wrong option, or
+     the text landed elsewhere): check against WS0(d)'s observed delivery
+     shape; fix and re-run.
+   - A2.2 re-degeneration inside the window but NO abort → decision-rule
+     scan bug (prose match, window arithmetic, token counting): unit-test the
+     decision function against synthetic histories (nudge at position p;
+     degeneration at p+<N → abort; at p+>N → nudge again); fix and re-run.
+   - A2.2 abort fires but the cut turn's `stopReason` / extra-`turn_end` count
+     mismatches WS0(c) → the mechanism description in the plan is wrong (or
+     the code diverged from WS0): re-run WS0(c); fix whichever is wrong.
+   - A2.5 scope split fails (main on, or lane off) → the WS0(e) predicate is
+     wrong: pin the real predicate (spawner env vs session path), fix, re-run.
+   - A2.6 env override ignored → precedence bug in the config read (§3.4
+     precedence line); fix and re-run.
+   - A2.1/2.2 bait does not reproduce → **inconclusive** (not a pass, per
+     §9); re-bait once with a different prompt shape; if still no
+     reproduction, report honestly (14) and hold the enable gate.
+   - A2.4 clean-control false positive → wave failure (as A1.2).
    - A1.2 zero lane verdicts → the guard was never loaded in lanes (E11):
      add the `subagentExtensions` enumeration, re-run A1.2 from scratch.
    - A1.1 red on r4-only with a CORRECT verdict → the assertion was written
      over the counted-set instead of the fired-set (D-m wording); fix
      `diff-test.sh`, not the port.
-   - A3 lane hangs with no fresh session and no signal → `ctx.newSession()`
-     called from the wrong context (E12), a wedged stream (E9), or the
-     command never dispatched (missing `expandPromptTemplates: true` — the
-     text landed as a plain user message): check dispatch wiring and call
-     context first; if the stream is wedged, the watchdog backstop owns the
-     kill — record which.
-   - A3 fresh lane re-degenerates on the handoff → model fact, recorded; the
-     guard must still cut it (§5 A3.1) — if it doesn't, that IS the bug.
+   - (A3 branches deferred with handoff — D-y.)
 
 ## 8. Rollback
 
-- Any wave: set `mode: "shadow"` (or `enabled: false`) in `config.json`;
-  extension reloads on next session start; zero state to clean (log/state files
-  kept for post-mortem, deletable manually).
+- Any wave: set `degradation_watch: "off"` in `config.json` (or
+  `/degradation watch off`, or `DEGRADATION_WATCH=off` at launch) — applies
+  from the next `turn_end` (config re-read per D-l); zero state to clean
+  (log/state files kept for post-mortem, deletable manually).
 - Full removal: delete `~/.pi/agent/extensions/loop-guard/`. No lane, router,
   or model config is touched by this project at any point.
 
@@ -453,13 +507,15 @@ set / oracle per workstream.
 
 | risk | mitigation |
 |---|---|
-| False positive kills good work | calibrated thresholds (E5); shadow-first; A2 clean-control is a hard gate; fail-open; 600 s anti-flap; every action logged with full rule detail |
+| False positive derails good work | calibrated thresholds (E5); the nudge prose is generic and harmless to a healthy agent (owner item 3); report-only A1 stage; A2.4 clean-control is a hard gate; fail-open; every action logged with full rule detail |
+| Nudge doesn't recover (model ignores it) | by-design path: re-degeneration inside the window → abort + loud; the human decides (the owner's proven flow). The nudge is a recovery ATTEMPT, not a guarantee |
 | `message_update` lacks thinking deltas | v1 = turn_end-only (burns bounded to ~15 min worst case by the 49,152 per-turn `maxTokens` cap, post-E1 config; E1's 59 min predates the cap); mid-stream cut deferred to WS3 if probe proves it |
 | `ctx.abort()` mid-stream no-op | probe WS0 pins behavior; fallback = turn_end abort (cuts the *next* turn — the loop's actual time sink) |
 | Extension bug destabilizes lanes | fail-open try/catch; A1.4 kill-test; extension is additive (no tool/prompt changes) |
 | pi upgrade changes event API | differential test re-run on bump; extension logs pi version in each log line |
 | Guard interacts with pi's own compaction of degenerate turns | independent, both logged; compaction operates on the session file, guard on the live loop — no shared state |
-| Handoff prompt itself misleads the fresh lane | fixed template + evidence only (no free-form generation); anti-loop line is the fixed directive carrying the proven AGENTS.md rule (text pinned in §3.4 — round 5 P3) |
+| Nudge prose materializes in legit work (scan false positive) | astronomically remote — owner's accepted call; the prose is user-configurable (rewording changes the scan key) |
+| Handoff prompt itself misleads the fresh lane | **deferred with handoff (D-y)** — out of scope until revival |
 | Bait test doesn't reproduce | bait already proven twice (E1/E2 shapes); if it fails to trigger, A2 is inconclusive (not a pass) — report honestly (14) |
 
 ## 10. Relationship to existing controls
@@ -468,15 +524,17 @@ set / oracle per workstream.
 |---|---|
 | `watch-gemma-lane.service` (systemd, all-lane) | **backstop**: process-level wedges (E9), dead lanes, NO-PROGRESS across all models — the only thing that can kill the *process* |
 | `plans/WATCHDOG-AUTO-KILL-PLAN.md` | demoted: daemon kill only if the in-harness guard proves unable (A1/A2 failure) |
-| `~/projects/llama-pool/AGENTS.md` anti-loop rule | unchanged; carried into the handoff prompt as the fixed directive (text pinned in §3.4 — round 5 P3); the lane reads the rule itself in the lane cwd's AGENTS.md |
+| `~/projects/llama-pool/AGENTS.md` anti-loop rule | unchanged; the lane reads the rule itself in the lane cwd's AGENTS.md. (It was also pinned as the deferred handoff prompt's fixed directive — D-y; revival would keep that.) |
 | Gemma card-sampling + 49,152 per-turn `maxTokens` cap (`~/.pi/agent/models.json`, applied 2026-11-01, post-E1) + thinking control | unchanged; orthogonal (cost-bounding + off-switch) |
 
 ## 11. File manifest (scope)
 
 In scope:
-- `~/.pi/agent/extensions/loop-guard/index.ts`
+- `~/.pi/agent/extensions/loop-guard/index.ts` (incl. the `/degradation`
+  command + env-var reads)
 - `~/.pi/agent/extensions/loop-guard/detector.ts`
-- `~/.pi/agent/extensions/loop-guard/config.json`
+- `~/.pi/agent/extensions/loop-guard/config.json` — schema (D-x): EXACTLY
+  `{ "degradation_watch": "on"|"subagents"|"off", "degradation_nudge_recurrence": integer (default 20000; <0 = no nudge), "degradation_nudge_prompt": prose }` — no other keys
 - `~/projects/pi/tools/loop-guard/{probe-events.ts, diff-test.sh, fixtures/*, PROBE-RESULTS.md, README.md}`
 - ONE LINE in `~/.pi/agent/extensions/pi-interactive-subagents/config.json`
   (`subagentExtensions` += loop-guard path) — the E11 lane-load registration.
@@ -515,13 +573,20 @@ in scope).
 | D-u (v1.8): round-7 rulings — handoff template constraints pinned (framing must NOT direct continuation of the degenerate work; must identify the incident; rule-hit evidence = one line per rule: id + trigger) (P1-F1: high → MED per the round-4 precedent on the same finding class — the template is an owned WS4 deliverable with pinned properties, not an unforked blank; the two constraints close the one real hazard, continuation-inducing framing); signal-file last-action block format pinned (≤ 8 lines, field list) (P1-F2); R5 “consecutive” pinned as pairwise-vs-predecessor (detect.py's run counter), not all-pairs (P1-F3); R4 “4000” units pinned as chars (P1-F4); **infra**: Qwen lane OOM root-caused — 3090Ti 96% full (Q4 21.5GB + Gemma 7MB), ~1GB headroom, decode OOMs on long/heavy requests (round-7 P2: 3×, all after ~59 min of CLEAN work); audit pi-cfg now caps Qwen contextWindow 131072 / maxTokens 49152 (was uncapped 216320); owner-side definitive fix = shrink Q4's `--ctx-size` (e.g. 216320 → 131072) via `llama.sh` | round-7 reported 1h/2m/1l → 0h post-adjudication (1 high → med + constraint pinning, 2 med + 1 low applied); +1 infra root cause + config mitigation | no |
 | D-v (v1.9): round-8 rulings — A2.1 gains the WS0(c) mechanism verification (record the cut turn's `stopReason` + extra `turn_end` count — the HOW of the abort) (P4-1); A3.1 gains the evidence-block format check against §3.4 (one line per rule: id + trigger) (P4-2); R1 tile semantics pinned (non-overlapping 30-char tiles from offset 0, most-common ≥ 5, tiles need not be adjacent — detect.py's exact expression) (P1-F2); R4/R2 sums pinned (per-message SUM of thinking blocks / text blocks) (P1-F3); R5 item definition pinned (one item per toolResult message, key = last preceding toolCall) (P1-F4); config schema pinned exactly `{ enabled, mode }` — no other keys, rule constants not configurable (P1-F1); log `event`/`stats` field meanings pinned (P1-F5); bash cmd_key example pinned (`ls -la | grep foo` → `bash:ls -la`) (P1-F6); **infra**: round-8 P2 = lane-timeout ×3 — the context cap WORKED (0 OOMs vs round 7's 3×); Qwen at ~60–130s/step cannot finish the E1–E14 scope in 3600s (attempt 2 ~80% through at 59 min; all attempts detect.py CLEAN) → round 9 runs P2 at lane-timeout 7200s | round-8 reported 0h/6m/2l → all applied (zero rejections — every finding was a genuine exact-form/verification gap) | no |
 | D-w (v1.10, FINAL): round-9 rulings — R5 item pairing pinned to detect.py's EXACT mechanics (every assistant message sets `pending` = last toolCall key or None; each toolResult emits one item only if pending ≠ None, then clears it; extra results in a turn skipped — the “contradiction” two lenses independently found was the missing None-clearing/skip rule) (P1-F1+P3); log `rules` field shape pinned (fired-id → trigger string map, unfired omitted) + `stats` (numbers, disjoint) + `detail` (one human line, empty when CLEAN) (P1-F2/F3); incremental signature pinned `update(state, msg, results): DetState` — pure, DetState = deque + per-rule counters, fold-parity unit test (P1-F4); mid-stream abort mechanism pinned as a `ctx.abort()` call from the handler (documented API, not a thrown error) (P1-F5); **infra/termination**: round 9 = ALL 4 LANES ok, zero high, second-family gate SATISFIED — P2 (Qwen) completed in 32m17s single attempt (82 msgs/94 tools; the 7200s window unused; re-verified all 14 evidence claims E1–E14 independently and CLEAN); 3 Gemma attempt-1 degenerations (P4/P3/P1 thinking-burns) auto-retried to CLEAN finals — fourth round running this pattern, banked as threat-model data | round-9 reported 0h/6m/0l → all applied (wording/precision only — no mechanism, rule, or fork changes); **TERMINATION PAIR ESTABLISHED; PLAN AUDIT TERMINATED** | no |
+| D-x (v1.11, owner direction 2026-11-04): action layer re-shape per owner instruction — (1) config vocabulary = "degradation" (failure case) + "nudge"/"abort" (solutions); no per-rule identifiers; (2) EXACTLY 3 product keys: `degradation_watch` {on\|subagents\|off} with per-instance self-detection (spawner env `PI_SUBAGENT_NAME` — verified in installed source line 1834 — + session dir `~/.pi/subagent-sessions/`), `degradation_nudge_recurrence` {default 20000 tokens; <0 = no nudge, abort-only}, `degradation_nudge_prompt` {owner-composed generic prose: "You seem to be caught in a loop. Reassess your task and methodology to pursue it directly." — replacing my overfit first draft, which the owner rightly rejected as flow-specific}; (3) DERIVED state (owner item 2, superseding my stored-budget design): scan the last N tokens of history for an EXACT copy of the nudge prose — present → abort + loud, absent → nudge; re-nudge after >N clean tokens; no stored budget; (4) "fail open and loudly": after a within-window abort the guard takes no further action on the session — the human decides; (5) the nudge is delivered at turn_end and does NOT stop the in-flight turn — the owner's proven manual recovery flow, mechanized (E2 recovered after "You seem to be stuck in a loop. Knock it off."); (6) wiring for all three: config file + env (CLI-level: `DEGRADATION_WATCH` / `DEGRADATION_NUDGE_RECURRENCE` / `DEGRADATION_NUDGE_PROMPT`) + in-session `/degradation` command; precedence in-session > env > file > default; (7) 600 s anti-flap subsumed by the window derivation and removed; (8) R3 pinned as NEVER action-triggering, including on the guard's own aborted turns; (9) shadow demoted from product mode to build-stage verification (internal hook `LOOP_GUARD_REPORT_ONLY=1`); (10) the owner's three earlier confirm-mes resolved: D-b subsumed (unified ladder), D-c = watch default `on`, gate order = one flip off → on | owner-directed; all three prior confirm-mes answered; no open gates | no |
+| D-y (v1.11, owner direction 2026-11-04): handoff (fresh session) REMOVED from scope "for now" — "it's more complex than it seems because we might degrade the instruction quality after it fires a few times, and tracking it across sessions would be an annoyance" (owner). Verified revival facts pinned in §3.4 Deferred (E12 command-context-only `ctx.newSession()`; `expandPromptTemplates` dispatch; round-7 template constraints); A3 deferred with it | owner-directed | no |
 
 ## 13. confirm-me flags (owner)
 
-1. **D-b**: R4 (stop=length thinking-burn) as a strong/acting rule — not just
-   logged? (Recommended: yes.)
-2. **D-c**: loop-guard loads in the interactive session (me) as well — a
-   degenerate interactive session would be aborted by the guard too.
-   (Recommended: yes.)
-3. Gate order: shadow → abort → handoff, each an explicit owner action.
-   (Recommended: yes; no auto-promotion.)
+**ALL RESOLVED by owner direction 2026-11-04 (D-x/D-y):**
+1. D-b (per-rule R4 action) → **subsumed**: the unified nudge → abort ladder
+   applies to every strong rule; no per-rule action config exists.
+2. D-c (interactive session guarded) → **`degradation_watch` default =
+   `on`** (main + subagents); `subagents` available for the lanes-only
+   preference; `off` for none.
+3. Gate order (shadow → abort → handoff) → replaced by the owner's design:
+   one flip `off` → `on` (or `subagents`) after the report-only (A1) and
+   nudge/abort (A2) banks are green; handoff has no gate because it is
+   deferred (D-y).
+
+No open confirm-mes. Wave 0 proceeds.
