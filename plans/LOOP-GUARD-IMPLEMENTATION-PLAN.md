@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.11 — 2026-11-04. Plan of record (authoritative copy: this file).
+v1.12 — 2026-11-05. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -44,6 +44,15 @@ diff-test → WS2 report-only A1 → WS3 nudge/abort A2 → owner flips `degrada
 No code exists yet (banked fixture `tools/loop-guard/fixtures/r4-only-b2696637.jsonl`
 is the only artifact). No lane config changes in this plan. No open confirm-mes (§13
 resolved by the owner direction).
+**OWNER SECOND DIRECTION (2026-11-05, D-z)**: the nudge must CUT the in-flight
+turn at detection — "the presence of the past loop in the conversation history is
+a strong trigger for further degradation" (owner). The cut point is the recovery
+surface; the nudge lands first in the truncated context. This is the owner's actual
+manual flow (interrupt → prompt), which my v1.11 pin misread as wait-for-completion.
+**NUDGE = CUT + PROSE.** Mid-stream detection promoted from v1.1-optional to CORE
+(gating on WS0(a) deltas). New verified data point **E15**: clean lane e8a0bdcc
+(136 turns, 16h/240k) max thinking = 3,265 chars — 0 turns > 4000 ⇒ the mid-stream
+cut thresholds are empirically safe.
 
 ---
 
@@ -77,6 +86,7 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
 | E12 | Session-control call context (installed 1.5.0 docs, orchestrator-verified): “Command handlers receive `ExtensionCommandContext` … with session control methods. These are only available in commands because they can deadlock if called from event handlers.” `ctx.newSession()` is in that section; `ctx.abort()` is not | local `docs/extensions.md` (1.5.0) |
 | E13 | Round-5 P3 (Gemma audit lane) degenerated 2/2 on 2026-11-04: thinking-burn attractor repeating the review-trailer text (`atus=clean count=0…`, `END-OF-REVIEW status=clean`) — a finalization-phase stuck state, the same phase as E1/E2. detect.py: attempt 1 `DEGENERATE` (R1 23×, R2 [155134], R4 [155134]); attempt 2 `DEGENERATE` (R1 20×, R2 [181213], R4 [181213]). Both burns cap-bounded at 49,152 output tokens (vs E1's 212,884) — the cap's cost-bounding claim observed live. Session files under `/home/sid/.local/share/agent-audit/pi/round-5/sessions/P3*/` | detect.py run 2026-11-04 |
 | E14 | Round-6 P3 attempt 1 (Gemma audit lane) degenerated 2026-11-04 in the OTHER shape: an **R5 action loop** — 30× near-identical `grep -r "handleHandshakeOrCapacity" /home/sid/projects/pi` with identical results, the lane drifting into out-of-scope live-repo Go/WebSocket symbols (session tail hallucinates `internal/server/events.go`). detect.py: `DEGENERATE` (R5 run = 30). Runner's internal retry → `CLEAN`. Second P3-lane degeneration and the FIRST live action-loop in the audit fleet (E13 was the thinking-burn shape) — both degeneration classes the guard detects have now been observed live in-fleet | session under `/home/sid/.local/share/agent-audit/pi/round-6/sessions/P3/2026-11-04T10-54-52-761Z_*.jsonl` + detect.py run 2026-11-04 |
+| E15 | **Mid-stream cut safety datum** (verified 2026-11-05): clean lane `e8a0bdcc` (16h/240k, the no-false-positive corpus) — 136 assistant turns, **max thinking = 3,265 chars** (on a toolUse turn); **0 turns > 4000 chars, 0 > 8000**. Hence the mid-stream cut surfaces are empirically safe: R1 tile counter (E5: legit peaked at 4× vs threshold 5; monotonic within a block ⇒ any mid-stream fire implies a post-hoc fire) and the burn watcher at R4's 4000-char threshold (legit peak 27% below) | measured from the session file, 2026-11-05 |
 
 ## 2. Goals / non-goals
 
@@ -85,10 +95,12 @@ Evidence base (all verified, see memory `1793645194615` for the upstream scan):
    verbatim attractor, R2 thinking-stall, R5 action loop, R4 thinking-burn), in
    every pi session (lanes + interactive, per `degradation_watch`), no LLM in
    the loop.
-2. On strong signal: **nudge once per window** — the owner's proven manual
-   recovery, mechanized (user message, user-configurable prose) — and on
-   recurrence inside the window **abort** (`ctx.abort()`) + loud signal;
-   unambiguous log + signal artifact for post-mortem.
+2. On strong signal: **CUT + nudge once per window** — the owner's proven
+   manual recovery (interrupt → prompt), mechanized: stop the in-flight
+   generation at detection, then deliver the user-configurable prose as the
+   model's first input in the truncated context (D-z); on recurrence inside
+   the window: **cut + loud** (no second nudge); unambiguous log + signal
+   artifact for post-mortem.
 3. Configuration as user preference, not product decision (owner 2026-11-04):
    exactly 3 keys (`degradation_watch` / `degradation_nudge_recurrence` /
    `degradation_nudge_prompt`), each overridable at CLI level (env) and in-session
@@ -185,19 +197,26 @@ trigger; a pure R4 burn is exactly the 59-minute shape in E1).
     variable). A targeted unit test pins `fold(update, sessionLines) ===
     evaluate(sessionLines)` on every fixture (closes the live-vs-file parity
     gap).
-- **`message_end`** (mid-turn early cut, v1.1 if Phase-0 probe shows deltas
-  arrive): streaming thinking accumulator; R1 sliding 30-char-unit counter +
-  length-burn watch. Goal: cut an E1-style burn at ~8k chars + active attractor
-  instead of at stop=length (59 min → ~1–2 min). (~8k is the mid-stream cut
-  TARGET of the streaming path; R4's >4000 chars is the stop=length detection
-  THRESHOLD — if the streaming cut is live it fires first, R4 remains the
-  fallback for any burn that reaches length; the two coexist.) **If
-  `message_end`/`message_update` do not expose thinking deltas, v1 ships
-  turn_end-only** —
-  burns are then bounded by the 49,152-token **per-turn output cap**
-  (`maxTokens: 49152`, Gemma entry in `~/.pi/agent/models.json`, applied
-  2026-11-01 — AFTER E1, whose 212,884-token burn predates it; at E1's
-  ~3,600 tok/min rate a capped burn is ~15 min, not minutes); no blocker.
+- **`message_end`/`message_update` — MID-STREAM CUT PATH (CORE since D-z;
+  gating on WS0(a) proving deltas arrive)**: streaming thinking accumulator
+  with two live cut triggers, both safe by E15 (clean-lane max thinking
+  3,265 chars; 0 turns > 4000):
+  - **R1 attractor**: sliding 30-char-tile counter over the in-flight thinking
+    block; cut when the most-common tile reaches ≥ 5 (monotonic within a
+    block ⇒ any mid-stream fire implies the post-hoc fire; E5 calibration
+    holds for the cut: legit peaked at 4×).
+  - **burn watcher** (R4/R2 class): thinking > 4000 chars, no toolCall yet,
+    no visible text yet → cut (legit peak 27% below the threshold, E15).
+  Cut = `ctx.abort()` mid-generation (WS0(b) mechanics), leaving a BOUNDED
+  degenerate residue in history (a few thousand chars at the detection point —
+  not the 212,884-token E1 burn) — the point of D-z: history is the trigger,
+  so the cut point is the recovery surface.
+  **If WS0(a) shows no thinking deltas**: the mid-stream path is unavailable
+  and the thinking class cuts at the TURN BOUNDARY instead — the burn then
+  completes under the 49,152 per-turn `maxTokens` cap (post-E1 config;
+  ~15 min worst case at E1's ~3,600 tok/min) before cut + nudge. The design
+  degrades gracefully; the plan states both outcomes and A2.1 adapts to the
+  probe result.
 - **`tool_execution_end`**: fallback/verification path for R5 pairs (E8:
   truncation-failed calls only appear here).
 
@@ -221,13 +240,25 @@ per-rule question is subsumed: every strong rule goes through the same ladder):
 - **Precedence**: in-session (runtime) > env > config file > built-in default.
 - Rule constants (thresholds, window units) remain detect.py's, not configurable — threshold review goes via WS5 metrics, not config (round-8 pin, retained).
 
-**Decision rule — derived, NO stored state** (owner item 2: the conversation history is the state; my earlier stored nudge-budget state machine is superseded as unnecessary):
+**Design principle (owner, D-z)**: the degenerate content accumulated in the
+session is a STRONG TRIGGER for further degeneration (E13's attractor was
+repeating the session's own text; E2 cycled on its own prior output) —
+therefore **detect → cut at detection (minimize degenerate residue) → nudge
+at the reset point** (the prose is the first new thing the model reads after
+the cut). This is the owner's manual flow — interrupt, then prompt —
+mechanized. (My v1.11 pin "the nudge does not stop the in-flight turn" is
+SUPERSEDED: it had misread the manual flow as wait-for-completion.)
+
+**Decision rule — derived, NO stored state** (owner item 2: the conversation
+history is the state; my earlier stored nudge-budget state machine is
+superseded as unnecessary):
 
 On a DEGENERATE verdict (R1 ∨ R2 ∨ R4 ∨ R5 — R3 stays report-only and NEVER action-triggers; in particular a turn the guard itself aborted can match R3, and the guard's own abort must not re-trigger it):
-1. `degradation_nudge_recurrence < 0` → **ABORT** + loud.
+1. `degradation_nudge_recurrence < 0` → **CUT** + loud (no nudge).
 2. else: scan the last `degradation_nudge_recurrence` tokens of session history (the guard's existing rolling window — no new state) for an **EXACT copy of the currently-configured nudge prose** (a guard nudge appears in history as a user message it sent):
-   - **absent** → **NUDGE**: `pi.sendUserMessage(nudge_prompt)` — prose, NOT a command (no `expandPromptTemplates`), called from the `turn_end` handler. **The nudge does not stop the in-flight turn**: it is delivered at turn_end, after the degenerate turn has completed (bounded by the 49,152 per-turn `maxTokens` cap, post-E1 config) and it shapes the NEXT turn. This is the owner's proven manual flow, mechanized: notice loop → send prompt → model reassesses.
-   - **present** (a nudge is still inside its window) → **ABORT** + loud.
+   - **absent** → **CUT + NUDGE**: first `ctx.abort()` the in-flight generation (mid-stream, per the §3.3 cut triggers) — or, when detection is at a turn boundary (R5; or the no-delta fallback), prevent the NEXT turn from starting — THEN `pi.sendUserMessage(nudge_prompt)`: prose, NOT a command (no `expandPromptTemplates`). The model's next turn starts with the nudge as first new content, in a context truncated at the detection point. **Recovery hinge (WS0-gated, proven-before-trusted)**: this requires that a `sendUserMessage` AFTER a mid-stream abort starts a fresh turn in the same session (WS0(c2) verifies; if the harness does NOT support post-abort continuation, the nudge degrades to cut + loud + the nudge prose recorded in the session file for a human `pi --session` resume — today's manual flow — and this is REPORTED to the owner, not silently shipped as a broken recovery).
+   - **present** (a nudge is still inside its window) → **CUT + loud** (fail open, no second nudge).
+**Cut mechanics by shape**: thinking class (R1 attractor, burn watcher) = mid-stream when WS0(a) proves deltas (E15-safe thresholds); **R5** = inherently cross-turn, so detection is at the turn boundary and the cut prevents the next iteration from starting (one fewer near-identical command+result pair added to history — the owner's principle applied to the action-loop shape). **Residue**: the aborted partial message (truncated thinking, `stopReason: aborted`) stays in history — bounded by the cut thresholds (thousands of chars, not E1's 212,884 tokens); the same residue the owner's manual flow leaves; expected and acceptable (WS0(a2) records its exact shape for the post-hoc detector, which must treat it as the aborted turn, R3-report-only).
 **Structural rate limit**: nudges are ≥ `degradation_nudge_recurrence` tokens apart — derived from the scan, never stored. A degeneration > N tokens after the last nudge → **re-nudge** (owner item 4: an endless >N-token nudge cycle is a minimal risk unless N is misconfigured low — user error; the log records every nudge for visibility). A HUMAN nudge with the same prose counts as a nudge (recurrence inside the window then aborts — the desired property). Accepted false positive (owner's call): the exact prose materializing in legit work would be an astronomically remote scan hit; the prose being user-configurable is the escape hatch.
 
 **ABORT** = a `ctx.abort()` CALL from the handler (WS0(b)/(c) pin the observables: cut turn's `stopReason` + extra `turn_end` count + `outcome`).
@@ -268,11 +299,13 @@ set / oracle per workstream.
   relied on it").
   - Files: `tools/loop-guard/probe-events.ts` (tiny throwaway extension that
     logs raw `message_update`/`message_end`/`turn_end`/`tool_execution_end`
-    payloads to a file; calls `ctx.abort()` from a `turn_end` handler and
-    `pi.sendUserMessage(<prose>)` from a `turn_end` handler — **so every item
-    below is OBSERVABLE in one headless run**; the handoff-command probe items
-    are REMOVED with handoff (D-y); plus one spawned subagent lane for item
-    (e)), one short host-side pi session to run it.
+    payloads to a file; calls `ctx.abort()` from a `turn_end` handler AND,
+    if deltas arrive (items a/a2/c2), mid-stream; then calls
+    `pi.sendUserMessage(<prose>)` after the abort and from a `turn_end`
+    handler — **so every item below is OBSERVABLE in one headless run**; the
+    handoff-command probe items are REMOVED with handoff (D-y); plus one
+    spawned subagent lane for item (e)), one short host-side pi session to
+    run it.
   - Oracle: written `PROBE-RESULTS.md` stating (a) does streaming expose
     thinking deltas + when (the mid-stream cut remains deferred regardless),
     (b) exact `turn_end` field names + the `stopReason` values observed,
@@ -282,7 +315,14 @@ set / oracle per workstream.
     expected to surface as the next provider request failing on the aborted
     signal with an extra `stopReason: "aborted"/"error"` turn — verify, do
     not assume; record how many extra `turn_end` events fire and with what
-    `outcome`), (d) **nudge delivery**: `pi.sendUserMessage(prose)` called
+    `outcome`), (c2) **the recovery hinge (D-z)**: `ctx.abort()` MID-STREAM,
+    then `pi.sendUserMessage(prose)` — does a fresh turn start in the SAME
+    session and does the model respond to the prose? (If NO: the nudge
+    degrades to cut + loud + prose-in-session-for-human-resume; report to
+    owner — the whole cut+nudge recovery rides on this item), (a2) the exact
+    shape of the ABORTED partial assistant message left in the session file
+    (truncated thinking block? `stopReason`? — for the post-hoc detector and
+    the residue analysis), (d) **nudge delivery**: `pi.sendUserMessage(prose)` called
     from a `turn_end` handler — where it lands in the session file (a new
     user message?), how the model's NEXT turn looks in response; ALSO called
     during an active run — queued vs interrupted (for the record; v1 only
@@ -391,12 +431,15 @@ set / oracle per workstream.
      the extension read) logs the error, lane completes normally.
 - **A2 nudge + abort** (Wave 2 bank; `degradation_watch: "on"` in the test
   scope):
-  1. **Nudge bait** (prompt reproducing finalization, host-run): the
-     degenerate turn completes (bounded by the 49,152 cap; actual wall
-     recorded), then the NUDGE is delivered — the configured prose visible
-     **VERBATIM as a user message in the session file** (WS0(d) delivery
-     shape) — and the model either recovers (completes a coherent report) or
-     degenerates again. Log trace correct (`action: nudge`,
+  1. **Nudge bait** (prompt reproducing finalization, host-run): degeneration
+     detected → **CUT** — mid-burn at the detection point if WS0(a) proved
+     deltas (residue: thinking ≤ ~4000 chars + attractor; wall seconds-to-
+     minutes, NOT the 49,152 cap; actual wall recorded) or at the turn
+     boundary if not (burn completes under the cap; ~15 min worst case) →
+     **NUDGE**: the configured prose visible **VERBATIM as a user message in
+     the session file** after the aborted partial message (WS0(c2)/(d)
+     delivery shape) — and the model either recovers (completes a coherent
+     report) or degenerates again. Log trace correct (`action: nudge`,
      `nudge_distance_tokens: -1`); signal block written.
   2. **Escalation bait** (same prompt shape, `degradation_nudge_recurrence:
      500`): nudge → re-degeneration inside the window → **ABORT** — the
@@ -509,7 +552,8 @@ set / oracle per workstream.
 |---|---|
 | False positive derails good work | calibrated thresholds (E5); the nudge prose is generic and harmless to a healthy agent (owner item 3); report-only A1 stage; A2.4 clean-control is a hard gate; fail-open; every action logged with full rule detail |
 | Nudge doesn't recover (model ignores it) | by-design path: re-degeneration inside the window → abort + loud; the human decides (the owner's proven flow). The nudge is a recovery ATTEMPT, not a guarantee |
-| `message_update` lacks thinking deltas | v1 = turn_end-only (burns bounded to ~15 min worst case by the 49,152 per-turn `maxTokens` cap, post-E1 config; E1's 59 min predates the cap); mid-stream cut deferred to WS3 if probe proves it |
+| `message_update` lacks thinking deltas | no mid-stream cut — the thinking class cuts at the turn boundary; the burn completes under the 49,152 per-turn `maxTokens` cap (post-E1 config) before cut + nudge (~15 min worst case at E1's rate; E1's 59 min predates the cap); the design degrades gracefully, A2.1 adapts to the probe result |
+| Recovery hinge unsupported (no fresh turn starts after a mid-stream abort) | WS0(c2) is gating; fallback = cut + loud + nudge prose recorded in the session for a human `pi --session` resume (today's manual flow) — reported to the owner, not silently shipped as a broken recovery |
 | `ctx.abort()` mid-stream no-op | probe WS0 pins behavior; fallback = turn_end abort (cuts the *next* turn — the loop's actual time sink) |
 | Extension bug destabilizes lanes | fail-open try/catch; A1.4 kill-test; extension is additive (no tool/prompt changes) |
 | pi upgrade changes event API | differential test re-run on bump; extension logs pi version in each log line |
@@ -575,6 +619,7 @@ in scope).
 | D-w (v1.10, FINAL): round-9 rulings — R5 item pairing pinned to detect.py's EXACT mechanics (every assistant message sets `pending` = last toolCall key or None; each toolResult emits one item only if pending ≠ None, then clears it; extra results in a turn skipped — the “contradiction” two lenses independently found was the missing None-clearing/skip rule) (P1-F1+P3); log `rules` field shape pinned (fired-id → trigger string map, unfired omitted) + `stats` (numbers, disjoint) + `detail` (one human line, empty when CLEAN) (P1-F2/F3); incremental signature pinned `update(state, msg, results): DetState` — pure, DetState = deque + per-rule counters, fold-parity unit test (P1-F4); mid-stream abort mechanism pinned as a `ctx.abort()` call from the handler (documented API, not a thrown error) (P1-F5); **infra/termination**: round 9 = ALL 4 LANES ok, zero high, second-family gate SATISFIED — P2 (Qwen) completed in 32m17s single attempt (82 msgs/94 tools; the 7200s window unused; re-verified all 14 evidence claims E1–E14 independently and CLEAN); 3 Gemma attempt-1 degenerations (P4/P3/P1 thinking-burns) auto-retried to CLEAN finals — fourth round running this pattern, banked as threat-model data | round-9 reported 0h/6m/0l → all applied (wording/precision only — no mechanism, rule, or fork changes); **TERMINATION PAIR ESTABLISHED; PLAN AUDIT TERMINATED** | no |
 | D-x (v1.11, owner direction 2026-11-04): action layer re-shape per owner instruction — (1) config vocabulary = "degradation" (failure case) + "nudge"/"abort" (solutions); no per-rule identifiers; (2) EXACTLY 3 product keys: `degradation_watch` {on\|subagents\|off} with per-instance self-detection (spawner env `PI_SUBAGENT_NAME` — verified in installed source line 1834 — + session dir `~/.pi/subagent-sessions/`), `degradation_nudge_recurrence` {default 20000 tokens; <0 = no nudge, abort-only}, `degradation_nudge_prompt` {owner-composed generic prose: "You seem to be caught in a loop. Reassess your task and methodology to pursue it directly." — replacing my overfit first draft, which the owner rightly rejected as flow-specific}; (3) DERIVED state (owner item 2, superseding my stored-budget design): scan the last N tokens of history for an EXACT copy of the nudge prose — present → abort + loud, absent → nudge; re-nudge after >N clean tokens; no stored budget; (4) "fail open and loudly": after a within-window abort the guard takes no further action on the session — the human decides; (5) the nudge is delivered at turn_end and does NOT stop the in-flight turn — the owner's proven manual recovery flow, mechanized (E2 recovered after "You seem to be stuck in a loop. Knock it off."); (6) wiring for all three: config file + env (CLI-level: `DEGRADATION_WATCH` / `DEGRADATION_NUDGE_RECURRENCE` / `DEGRADATION_NUDGE_PROMPT`) + in-session `/degradation` command; precedence in-session > env > file > default; (7) 600 s anti-flap subsumed by the window derivation and removed; (8) R3 pinned as NEVER action-triggering, including on the guard's own aborted turns; (9) shadow demoted from product mode to build-stage verification (internal hook `LOOP_GUARD_REPORT_ONLY=1`); (10) the owner's three earlier confirm-mes resolved: D-b subsumed (unified ladder), D-c = watch default `on`, gate order = one flip off → on | owner-directed; all three prior confirm-mes answered; no open gates | no |
 | D-y (v1.11, owner direction 2026-11-04): handoff (fresh session) REMOVED from scope "for now" — "it's more complex than it seems because we might degrade the instruction quality after it fires a few times, and tracking it across sessions would be an annoyance" (owner). Verified revival facts pinned in §3.4 Deferred (E12 command-context-only `ctx.newSession()`; `expandPromptTemplates` dispatch; round-7 template constraints); A3 deferred with it | owner-directed | no |
+| D-z (v1.12, owner second direction 2026-11-05): **the nudge must CUT the in-flight turn at detection** — "I would expect the nudge to stop the in-flight turn as soon as degradation is detected, to limit the presence of the past loop in the conversation history, which we have identified as a strong trigger for further degradation" (owner). Consequences pinned: (1) design principle = history is the trigger ⇒ detect → cut at detection (minimize degenerate residue) → nudge at the reset point — the owner's manual flow (interrupt → prompt) mechanized; my v1.11 pin "the nudge does not stop the in-flight turn" SUPERSEDED (it had misread the manual flow as wait-for-completion); (2) **NUDGE = CUT + PROSE** — `ctx.abort()` the in-flight generation (mid-stream) or prevent the next turn (boundary detection / R5), THEN `sendUserMessage(prose)`; recurrence inside the window = CUT + loud (no second nudge); (3) mid-stream detection promoted from v1.1-optional to CORE for the thinking class: R1 tile counter (≥5, monotonic within a block ⇒ safe by E5) + burn watcher (thinking > 4000 chars, no tool/text yet); (4) NEW E15 datum (verified 2026-11-05): clean lane e8a0bdcc, 136 turns, max thinking = 3,265 chars, 0 turns > 4000 ⇒ both mid-stream cut surfaces empirically safe (legit peak 27% below the burn threshold); (5) **recovery hinge WS0(c2)-gated**: `sendUserMessage` after a mid-stream abort must start a fresh turn in the same session — if unsupported, the nudge degrades to cut + loud + prose-in-session for human resume (today's manual flow) and is REPORTED, not silently shipped; (6) WS0 gains (a2) aborted-partial-message shape + (c2) the hinge; A2.1 = cut-at-detection bait with the probe-conditional residue bound; R5 cut = boundary (prevent next iteration — one fewer near-identical pair in history) | owner-directed; supersedes the v1.11 nudge-delivery pin | no |
 
 ## 13. confirm-me flags (owner)
 
