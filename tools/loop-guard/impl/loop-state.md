@@ -35,7 +35,7 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
 
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
-| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) | **PROBE COMPLETE (runs 2–4; all items answered; E17 + D-ac folded as v1.13.2)** — review round 1 in progress | — |
+| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review round 1 findings adjudicated + applied (D-ae: negative control regenerated in-tree, executable oracle, fail-capable runner, dual-signal predicate, A2.7 scripted test), re-review pending | — |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | **BUILT + ORACLE GREEN (9/9 fixtures + selftest, full parity incl. promotion)** — review round 1 findings adjudicated + applied (D-ad), re-review pending | — |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
@@ -45,9 +45,16 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
 ## Wave status
 
 - Wave 0 (WS0 + WS1, parallel — no dependency between their outputs): OPEN.
-  - WS0: probe complete; review round 1 in progress (R4 Gemma + R6 Qwen, runner
-    `impl/run-impl-ws0.sh`; the Qwen lane is gated behind the WS1 round's
-    completion — Qwen-overlap VRAM guard, round-7 lesson).
+  - WS0: probe complete; review round 1 complete — R4 (Gemma) CLEAN
+    (NO FINDINGS), R6 (Qwen) 1 high + 4 med (all genuine, all applied or
+    scoped, D-ae): the HIGH was decisive — the D-ac send-point decision had
+    rested on run-2 artifacts the old runner's `rm -rf` destroyed; the
+    negative control is now regenerated in-tree (fresh, assertion-gated), the
+    prose oracle has an executable twin (`check-probe-artifacts.sh`), the
+    runner is fail-capable (per-run subdirectories; exit 1 on sequence
+    divergence), the subagent predicate is dual-signal with a committed env
+    dump, and the no-compliance branch moves to a deterministic scripted-model
+    A2.7 test (re-rolling a 26B model is not a test).
   - WS1: built; review round 1 complete — 4 med + 1 low (all genuine, all applied, D-ad):
     pyNum float repr now CPython-compatible (documented residual = JS int/float
     ambiguity), autojunk branch pinned (the "inert" comment was false), R5
@@ -55,14 +62,15 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
     cases, make-fixtures sanity gate hardened, oracle now runs selftest +
     manifest MAPPING check. Oracle after fold: `DIFF-TEST: GREEN (9/9 fixtures
     + selftest)`.
-  - **NEXT:** re-review round (both WS0 and WS1 — the applied folds get
-    next-round verification as adversarial as the original review; WS0 round
-    1 was R4 clean + R6 pending, now running). Findings are testimony;
-    consequential claims re-verified before applying. Bank WS0/WS1 only after
-    a clean (or adjudicated) round: review lanes ok + oracle green + named
-    commit recorded here. Then Wave 0 closes → WS2/WS3 per plan; the nudge
-    send point is `agent_settled` (E17/D-ac), not turn_end (dropped —
-    negative control banked).
+  - **NEXT:** negative-control regeneration run (ws0-probe-neg2) + one fresh
+    positive run under the reworked runner → `check-probe-artifacts.sh`
+    GREEN → commit (D-ae) → re-review round (both WS0 and WS1 — the applied
+    folds get next-round verification as adversarial as the original review).
+    Findings are testimony; consequential claims re-verified before applying.
+    Bank WS0/WS1 only after a clean (or adjudicated) round: review lanes ok
+    + oracle green + named commit recorded here. Then Wave 0 closes →
+    WS2/WS3 per plan; the nudge send point is `agent_settled` (E17/D-ac),
+    not turn_end (dropped — negative control now banked IN-TREE).
 - Wave 1 opens on: `PROBE-RESULTS.md` (WS0 bank) + `detector.ts` + green
   differential test (WS1 bank).
 - Wave 2 opens on: Wave 1 bank (A1 green).
@@ -150,6 +158,46 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   secret-scan 0 hits.
 - WS0 round 1 (for the record): R4 (Gemma) CLEAN (NO FINDINGS, count=0); R6
   (Qwen) pending (gated behind the WS1 round for Qwen-overlap VRAM safety).
+
+### WS0 review round 1 (2026-11-05)
+- R4 (Gemma): **CLEAN — NO FINDINGS** (all 7 review items verified against
+  the committed artifacts; lane reported "covered well").
+- R6 (Qwen): **1 high + 4 med** — 0 rejected, all genuine:
+  - **F1 HIGH (applied)**: run-2 negative-control artifacts destroyed by the
+    old runner's `rm -rf $PROBE_DIR` (the D-ac claim survived only as a
+    transcription) → `probe-negative.ts` + `run-probe-negative.sh`
+    regenerate it in-tree (CONFIRMED/REFUTED recorded; REFUTED fails the
+    runner — no silent re-fold); runner reworked to per-run subdirectories;
+    run-4 artifacts moved to `probe/runs/run-4/`.
+  - **F2 MED (applied)**: `check-probe-artifacts.sh` — executable oracle
+    asserting every pinned value (619 updates; aborted-partial shape;
+    exactly-1 post-boundary error turn, empty content; which=A-agent-settled-
+    handler; first-token wall 100–5000ms; nudge prose verbatim; queued send
+    dropped; main-env absence; CLI exit=1; child env dump; negative-control
+    CONFIRMED + no NEG-NUDGE session line). Exits non-zero on drift.
+  - **F3 MED (applied)**: runner was tail-last-action → always exit 0 → now
+    post-run sequence assertions → exit 1 on divergence.
+  - **F4 MED (scoped)**: no-compliance branch live-exercised only in
+    destroyed run-3 → deterministic scripted-model A2.7 test (new plan item);
+    probe fallback ladder = scaffolding only (product ships a single send
+    point; failed send = cut + loud).
+  - **F5 MED (applied)**: dual-signal predicate (`PI_SUBAGENT_NAME` env OR
+    session path under `~/.pi/subagent-sessions/`, fired signal logged);
+    child env dump committed (`probe/e-lane/env-dump.txt`); line-1834 anchor
+    replaced by artifact assertion.
+- **RUN-5 INCIDENT (honest record):** first regeneration attempt FAILED its
+  assertions ("cut never happened" — false; the cut DID happen) with a
+  ZERO-BYTE state log while watchdog/DONE still fired. Three traps, all
+  fixed with in-code comments: (1) `st()` used 3-arg
+  `appendFileSync(file, data, "\n")` — 3rd arg is options/encoding, so every
+  call threw ERR_UNKNOWN_ENCODING, silently eaten by the catch (the
+  `+ "\n"` concatenation in probe-events.ts is the correct form); (2)
+  `doCut()` omitted `phase = "await-aborted"`, so the neg-send branch never
+  armed; (3) tmux panes do NOT inherit `export`ed vars from the runner shell
+  when a tmux server already runs — env must ride in the pane command string
+  (`LG_PROBE_DIR=... pi ...`), fixed in both runners. Lesson class: silent
+  catch blocks around logging + a runner that always exits 0 = invisible
+  total failure while the interesting behavior (the aborts) kept working.
 
 ### WS1 differential test (2026-11-05, pre-review)
 - `diff-test.sh` GREEN 6/6: per-rule fired set + final verdict identical to

@@ -1,0 +1,13 @@
+{"ts":1793920018413,"state":"SESSION_START","pid":1591263,"platform":"linux","note":"negative control: turn_end-boundary send (the v2 sequence)"}
+{"ts":1793920026001,"state":"TURN_START","turnIndex":0,"phase":"init"}
+{"ts":1793920026002,"state":"MESSAGE_START.assistant","phase":"init"}
+{"ts":1793920026002,"state":"MESSAGE_START.assistant","phase":"init"}
+{"ts":1793920026150,"state":"MESSAGE_START.assistant","phase":"burn"}
+{"ts":1793920033992,"state":"MIDSTREAM-ABORT-BEGIN","thinkingChars":2528,"sawThinkingDelta":true}
+{"ts":1793920033994,"state":"MIDSTREAM-ABORT-CALLED","wallMs":1}
+{"ts":1793920033995,"state":"TURN_END","turnIndex":0,"outcome":"aborted","stopReason":"aborted","phase":"await-aborted"}
+{"ts":1793920033995,"state":"NEG-SEND-FROM-TURN-END-BOUNDARY","note":"the v2 sequence — expected (per run-2/E17) to be silently dropped"}
+{"ts":1793920033996,"state":"AGENT_SETTLED","aborted":true,"phase":"observing"}
+{"ts":1793920154086,"state":"NEGATIVE-CONTROL-CONFIRMED","detail":"no turn and no assistant message within the 120 s observation window — the turn_end-boundary send is dropped, as in run-2","observationWindowS":120}
+{"ts":1793920154086,"state":"SHUTDOWN","label":"negative-control-observed","wallMs":135673}
+{"ts":1793920154142,"state":"SESSION_SHUTDOWN_EVENT","phase":"observing","watchdogFired":false}

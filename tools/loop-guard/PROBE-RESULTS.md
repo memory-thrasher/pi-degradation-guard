@@ -58,6 +58,15 @@ Recorded: extra turn_ends = 1.
 
 ## (c2) The recovery hinge — **WORKS; exact sequence pinned**
 
+**Artifact locations (review round 1, F1):** positive-path artifacts =
+`probe/runs/run-4/` (state.jsonl timeline, raw.jsonl payloads, sessions/,
+cli-unknown-flag.out). The NEGATIVE CONTROL was originally run-2, whose
+artifacts the old runner's `rm -rf` destroyed; it is REGENERATED in-tree as
+`probe/runs/run-<ts>-negative/` (probe-negative.ts + run-probe-negative.sh)
+and verified by `check-probe-artifacts.sh`. The executable oracle is
+`check-probe-artifacts.sh` (F2): it asserts every pinned value below against
+the committed artifacts and exits non-zero on drift.
+
 Sequence that ships (run-4, all timings from state.jsonl):
 
 ```
@@ -71,13 +80,21 @@ Sequence that ships (run-4, all timings from state.jsonl):
                 → toolResult; run-3 variant: text-only reply)
 ```
 
-**NEGATIVE CONTROL (run-2, banked):** the same send issued from the
+**NEGATIVE CONTROL (run-2 original; REGENERATED in-tree as
+run-<ts>-negative — review round 1, F1):** the same send issued from the
 `turn_end` boundary handler of the aborted turn is **silently dropped** — no
-session line, no turn; the session idled 600 s to the watchdog. Root cause
-(docs + behavior): `turn_end` runs *before* the run settles, so the session
-is not yet idle; the send queues onto the (aborted) run and is discarded with
-it. The documented boundary for starting runs is `agent_settled` ("runs
-requested here start after all settled handlers finish") — confirmed live.
+session line, no turn; the original session idled 600 s to the watchdog.
+Root cause (docs + behavior): `turn_end` runs *before* the run settles, so
+the session is not yet idle; the send queues onto the (aborted) run and is
+discarded with it. The documented boundary for starting runs is
+`agent_settled` ("runs requested here start after all settled handlers
+finish") — confirmed live. **Honesty note:** the original run-2 artifacts no
+longer exist on disk (destroyed by the old runner's `rm -rf` before
+per-run subdirectories existed); the claim survives via (a) the regeneration
+run (fresh, in-tree, assertion-gated) and (b) this transcribed record. The
+regeneration run is the standing evidence; if it ever prints
+NEGATIVE-CONTROL-REFUTED, the behavior changed and the report goes to the
+orchestrator — no silent re-fold.
 
 **Wall time abort → first token of reply: ~610 ms** (send→token 608 ms;
 abort→send 3 ms).
@@ -113,10 +130,18 @@ has a well-defined target).
 - Main probe session (and this orchestrator session): `printenv | grep
   '^PI_SUBAGENT'` → **absent** (the probe's own nudge turn ran the check and
   got `MAIN-NO-SUBAGENT-ENV`).
-- **Predicate for `degradation_watch: "subagents"`**: `Boolean(process.env.PI_SUBAGENT_NAME)`
-  (spawner source line 1834 sets it in the child only). Session-dir check
-  (`~/.pi/subagent-sessions/`) is redundant given the env var; the env var
-  is the predicate.
+- **Predicate for `degradation_watch: "subagents"`** (review round 1, F5:
+  the single-signal predicate + the "spawner line 1834" anchor are unstable —
+  a spawner refactor that also exports the var to the parent would silently
+  invert the scope split): **dual signal** —
+  `Boolean(process.env.PI_SUBAGENT_NAME) || sessionPath.startsWith("~/.pi/subagent-sessions/")`,
+  with the fired signal logged (post-hoc diagnostics). The spawner-source
+  anchor is replaced by an assertion in check-probe-artifacts.sh against the
+  committed lane env dump.
+- **Artifacts (review round 1, F5):** child-side env dump committed at
+  `probe/e-lane/env-dump.txt` (from the spawned lane's own toolResult); the
+  main-side absence is in the run-4 session's toolResult
+  (`MAIN-NO-SUBAGENT-ENV`). Both asserted by check-probe-artifacts.sh.
 **Verdict: MATCH** (expectation: env present in child, absent in main —
 per-instance scope split is implementable without cross-process state).
 
@@ -128,6 +153,34 @@ per-instance scope split is implementable without cross-process state).
 CLI-level override story is env vars (`DEGRADATION_WATCH` /
 `DEGRADATION_NUDGE_RECURRENCE` / `DEGRADATION_NUDGE_PROMPT`) + the in-session
 `/degradation` command, exactly as pinned in D-x.
+
+## Unexercised branches (honest record — review round 1, F4)
+
+The probe is throwaway by design, but its branch coverage has limits, and
+the product inherits them:
+
+- **The no-compliance path** (nudge answered with text only, no tool call —
+  the `CAUTION-nudge-response-no-toolcall` branch) was exercised live in
+  run-3 (the model pasted the expected command output as text); run-3's
+  artifacts were destroyed by the old `rm -rf` and are not regenerated
+  (model compliance is non-deterministic — re-rolling a 26B model is not a
+  test). **Consequence for WS3 (pinned in the plan, D-ae):** the product's
+  no-compliance behavior (nudge sent → model does not act → re-degeneration
+  inside the window → cut + loud, no second nudge) must be verified by a
+  DETERMINISTIC SCRIPTED-MODEL integration test in A2, not by re-rolling the
+  probe. The derived-state design already defines the behavior; the test
+  proves the wiring.
+- **The `armNoTurnFallbacks` ladder** (NUDGE-B/C delayed sends, HINGE-FAILED
+  + shutdown) never executed in any run (the settled send worked first try).
+  It is probe-only scaffolding — the product ships a single send point
+  (agent_settled) with no fallback ladder (E17: the settled send works; a
+  failed send is HINGE-FAILED-class = cut + loud, per the fail-open
+  contract). No product code inherits this branch.
+- **The burn-phase boundary fallback** (thinking too short to arm the
+  mid-stream cut → boundary abort) was exercised in no correctly-armed run.
+  Same disposition as above: the product's no-delta/no-threshold fallback is
+  a turn-boundary cut, covered by the R5-boundary fixtures (WS1) and the A2
+  baits (WS3).
 
 ## Run log (honest record)
 
@@ -142,7 +195,42 @@ CLI-level override story is env vars (`DEGRADATION_WATCH` /
   abort not exercised. Nudge text revised (run-4).
 - **run-4**: full chain: cut → settled nudge → compliant tool-call turn →
   boundary abort → extra error turn → settled(aborted) → clean shutdown.
-  39.6 s wall.
+  39.6 s wall. **THE banked positive datum** (pinned values in the sections
+  above; artifacts now at `probe/runs/run-4/` after the D-ae/F1 rework).
+- **run-5 (NEGATIVE ATTEMPT 1 — FAILED ITS OWN ASSERTIONS, honest record)**:
+  the cut happened (session: aborted at thinking 2510, errorMessage
+  "Operation aborted") and watchdog/DONE fired — but the state log was ZERO
+  BYTES and the v2 send never happened. Root causes (both in
+  probe-negative.ts, fixed with in-code comments): (1) `st()` used the 3-arg
+  `appendFileSync(file, data, "\n")` form — 3rd arg is options/encoding, so
+  every log call threw ERR_UNKNOWN_ENCODING, silently eaten by the catch
+  (probe-events.ts concatenates `+ "\n"` to the data — the correct form);
+  (2) `doCut()` omitted `phase = "await-aborted"`, so the neg-send branch
+  never armed. Third trap the same hour: a tmux pane does NOT inherit
+  `export`ed vars from the runner shell when a tmux server is already
+  running — the env now rides in the pane command string
+  (`LG_PROBE_DIR=... pi ...`), fixed in both runners. Lesson class: silent
+  catch around logging + a runner that always exits 0 = invisible total
+  failure while the interesting behavior kept working.
+- **run-5b (NEGATIVE CONTROL — CONFIRMED)**: cut at thinking ≈ 2500 →
+  `turn_end` outcome=aborted → NEG-SEND-FROM-TURN-END-BOUNDARY →
+  `agent_settled` (no new turn) → 120 s observation →
+  **NEGATIVE-CONTROL-CONFIRMED** (no turn, NO NEG-NUDGE line in the session
+  file) → clean SHUTDOWN, 135.7 s. Artifacts:
+  `probe/runs/run-20261105T230657Z-negative/` — this is now the STANDING
+  evidence for the D-ac send-point decision (the original run-2 artifacts
+  were destroyed by the old runner's `rm -rf`; F1).
+- **run-6 (POSITIVE under the reworked runner — PASSED)**: reproducibility
+  of the run-4 chain under per-run subdirectories + fail-capable post-run
+  assertions. Cut at thinking 2,520 (643 delta updates) → nudge from
+  `A-agent-settled-handler`, first token 612 ms after the send → nudge
+  response was a **compliant bash tool-call turn** (toolResult:
+  `MAIN-NO-SUBAGENT-ENV\nprobe-toolcall\n` — the full (e)-check in the main
+  session) → boundary abort → exactly 1 post-boundary
+  `turn_end` (outcome=error, empty content) → clean SHUTDOWN, 18.7 s wall.
+  Runner sequence assertions OK; `check-probe-artifacts.sh` GREEN against it
+  (24/24 with the negative control). Artifacts:
+  `probe/runs/run-20261105T232021Z/`.
 
 ## Fold required in the plan (adjudication input)
 

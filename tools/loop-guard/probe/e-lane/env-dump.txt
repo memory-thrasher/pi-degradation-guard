@@ -1,0 +1,5 @@
+PI_SUBAGENT_ID=536ca452
+PI_SUBAGENT_NAME=ws0-e-subagent-lane
+PI_SUBAGENT_SURFACE=wN:pZ
+PI_SUBAGENT_SESSION=/home/sid/.pi/subagent-sessions/--home-sid-projects-pi--/2026-11-05T19-36-08-652Z_536ca452-47158b58-5dafce93-6503.jsonl
+PI_SUBAGENT_ACTIVITY_FILE=/home/sid/.pi/agent/sessions/--home-sid-projects-pi--/artifacts/01a0e590-8f0e-71cd-96cc-942b626e7bfe/subagent-activity/536ca452.json
