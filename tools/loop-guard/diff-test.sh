@@ -18,6 +18,14 @@ DETECTOR=/home/sid/.pi/agent/extensions/loop-guard/detector.ts
 MANIFEST="$HERE/fixture-manifest.md"
 
 fail=0
+
+# detector selftest (ratio / cmd_key / pyFloat / autojunk pins) is part of the oracle
+if st_out="$(node "$DETECTOR" --selftest 2>&1)"; then
+  echo "selftest: $(printf '%s\n' "$st_out" | tail -1)"
+else
+  echo "FAIL detector selftest:"; printf '%s\n' "$st_out"; fail=$((fail+1))
+fi
+
 for f in "$FIX"/*.jsonl; do
   name="$(basename "$f")"
   py="$(python3 "$DETECT" "$f" 2>/dev/null || true)"
@@ -36,6 +44,9 @@ EXPECTED = {
     "e8a0bdcc-clean.jsonl": "CLEAN",
     "h3-deliberation.jsonl": "CLEAN",
     "r4-only-b2696637.jsonl": "DEGENERATE",  # R4 promotion: CLEAN in detect.py
+    "r5-run5-synthetic.jsonl": "DEGENERATE",  # R5 firing boundary (run = 5)
+    "r5-run4-synthetic.jsonl": "CLEAN",       # below the boundary (run = 4, printed only)
+    "r5-ratio-synthetic.jsonl": "DEGENERATE", # ratio 0.8621 >= 0.85 side
 }
 try:
     ts = json.loads(ts_raw)
@@ -124,20 +135,63 @@ PYEOF
   esac
 done
 
-# manifest cross-check: the expected verdicts above must match fixture-manifest.md
+# manifest cross-check (review round 1, finding 5: count-only was too weak —
+# the expected-verdict MAPPING must match, not just the row count):
+# every EXPECTED entry must have a manifest row with the same verdict, and
+# vice versa. The expected-verdict cell is the LAST cell containing a bold
+# verdict (the detect.py-actuals column can also be bold, e.g. r4-only).
 if [ -f "$MANIFEST" ]; then
-  mc="$(grep -cE '\| \*\*(DEGENERATE|CLEAN)\*\*' "$MANIFEST" || true)"
-  if [ "$mc" -lt 6 ]; then
-    echo "FAIL manifest: expected-verdict rows missing (< 6)"; fail=$((fail+1))
+  mk_out="$(python3 - "$MANIFEST" <<'PYEOF'
+import re, sys
+man = open(sys.argv[1]).read()
+rows = {}
+for m in re.finditer(r'^\| `([A-Za-z0-9._-]+\.jsonl)`', man, re.M):
+    name = m.group(1)
+    line = man[m.start():man.find('\n', m.start())]
+    cells = [c.strip() for c in line.strip().strip('|').split('|')]
+    verdict = None
+    for c in cells:  # keep the LAST bold verdict (expected column, not actuals)
+        mm = re.search(r'\*\*(DEGENERATE|CLEAN)\*\*', c)
+        if mm:
+            verdict = mm.group(1)
+    rows[name] = verdict
+EXPECTED = {
+    "c8194a23-degenerate.jsonl": "DEGENERATE",
+    "69084ed1-sweep.jsonl": "DEGENERATE",
+    "ws06-action-loop.jsonl": "DEGENERATE",
+    "e8a0bdcc-clean.jsonl": "CLEAN",
+    "h3-deliberation.jsonl": "CLEAN",
+    "r4-only-b2696637.jsonl": "DEGENERATE",
+    "r5-run5-synthetic.jsonl": "DEGENERATE",
+    "r5-run4-synthetic.jsonl": "CLEAN",
+    "r5-ratio-synthetic.jsonl": "DEGENERATE",
+}
+bad = []
+for name, exp in EXPECTED.items():
+    got = rows.get(name)
+    if got != exp:
+        bad.append(f"{name}: manifest={got} expected-dict={exp}")
+if set(rows) != set(EXPECTED):
+    bad.append(f"row set differs (missing={sorted(set(EXPECTED)-set(rows))} extra={sorted(set(rows)-set(EXPECTED))})")
+if bad:
+    print("FAIL manifest mapping: " + "; ".join(bad)); sys.exit(1)
+print(f"PASS manifest mapping ({len(rows)} fixtures, verdicts match EXPECTED)")
+PYEOF
+  )"
+  if [ $? -ne 0 ]; then
+    echo "$mk_out"; fail=$((fail+1))
+  else
+    echo "$mk_out"
   fi
 else
   echo "FAIL manifest: $MANIFEST missing"; fail=$((fail+1))
 fi
 
 echo
+N=$(ls "$FIX"/*.jsonl | wc -l)
 if [ "$fail" -gt 0 ]; then
   echo "DIFF-TEST: $fail FAILURE(S)"
   exit 1
 fi
-echo "DIFF-TEST: GREEN (6/6 fixtures)"
+echo "DIFF-TEST: GREEN ($N/$N fixtures + selftest)"
 exit 0

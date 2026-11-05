@@ -15,8 +15,13 @@
 //   verdict (guard, D-b promotion): DEGENERATE iff R1 or R2 or R4 or R5  (R3 stays report-only)
 //
 // seqRatio: exact port of CPython difflib.SequenceMatcher(None, a, b).ratio()
-// (autojunk ported too — inert here, cmd keys are < 200 chars). Same IEEE-754
-// arithmetic (2.0 * M / T) => bit-identical results to the Python reference.
+// (autojunk ported too. NOTE — autojunk is NOT inert: the non-bash cmd key is
+// name + ":" + dumps(args)[:120] and the tool NAME is not sliced, so MCP-style
+// long tool names (>= ~80 chars) yield keys >= 200 chars, where CPython's
+// autojunk (B.length >= 200) is active in BOTH implementations. The port is
+// verified bit-identical to CPython on >= 200-char inputs — AUTOJUNK_TABLE in
+// the selftest.) Same IEEE-754 arithmetic (2.0 * M / T) => bit-identical
+// results to the Python reference.
 
 export interface DetResult {
   verdict: "CLEAN" | "DEGENERATE"; // guard verdict (R4 promotion applied)
@@ -75,8 +80,44 @@ function pyStr(s: string): string {
 }
 
 function pyNum(n: number): string {
+  // JSON int: stays int form (Python json.dumps(1) = "1").
+  // DOCUMENTED RESIDUAL (int/float ambiguity): JS JSON.parse maps "1" and
+  // "1.0" to the same number, so an integer-valued FLOAT written "1.0" in a
+  // session file's toolCall args serializes here as "1" while detect.py
+  // (json.loads) serializes it as "1.0" — cmd_key differs in that
+  // representation only, and only if the same session is evaluated by BOTH
+  // implementations. The TS guard is internally consistent. Unreachable from
+  // pi's built-in tools (none take float args); never observed in any session
+  // corpus (E1–E17).
   if (Number.isInteger(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) return n.toString();
-  return n.toString(); // Python repr(float) and JS shortest round-trip agree on finite values
+  return pyFloat(n);
+}
+
+// CPython float repr (json.dumps uses float.__repr__): shortest round-trip
+// digits (same algorithm as JS toString) with Python's NOTATION rules —
+// decimal form when the decimal exponent e satisfies -4 <= e < 16, else
+// exponential ("d[.ddd]e±dd", exponent = sign + >=2 zero-padded digits);
+// integer-valued floats keep ".0" in decimal form (repr(1.0) = "1.0",
+// repr(1e15) = "1000000000000000.0") but not in exponential
+// (repr(1e+16) = "1e+16", repr(5e-324) = "5e-324"). Ground truth:
+// FLOAT_TABLE in the selftest (CPython, captured 2026-11-05).
+function pyFloat(n: number): string {
+  if (n === 0) return Object.is(n, -0) ? "-0.0" : "0.0";
+  if (Number.isInteger(n)) {
+    if (Math.abs(n) < 1e16) return n.toString() + ".0";
+    return pyExp(n);
+  }
+  const e = Math.floor(Math.log10(Math.abs(n)));
+  if (e >= -4 && e < 16) return n.toString();
+  return pyExp(n);
+}
+
+function pyExp(n: number): string {
+  const s = Math.abs(n).toExponential(); // JS: "1.5e+16" / "1e-5" / "5e-324"
+  const [mant, exRaw] = s.split("e");
+  const ex = parseInt(exRaw, 10);
+  const exp = (ex < 0 ? "e-" : "e+") + String(Math.abs(ex)).padStart(2, "0");
+  return (n < 0 ? "-" : "") + mant + exp;
 }
 
 function pyDumps(v: unknown): string {
@@ -380,16 +421,71 @@ function selfTest(): number {
   chk("ratio('abc','def')", seqRatio("abc", "def"), 0.0);
   chk("ratio('bash:grep a b','bash:grep a c')", seqRatio("bash:grep a b", "bash:grep a c"), 12 / 13);
   chk("ratio('x'*50, 'x'*49+'y')", seqRatio("x".repeat(50), "x".repeat(49) + "y"), 0.98);
+  // autojunk (B.length >= 200) — CPython ground truth (verified 2026-11-05):
+  // cmd keys with long tool names (name + ":" + dumps[:120], name unsliced)
+  // reach >= 200 chars, so this branch IS reachable and must stay bit-identical.
+  chk("autojunk('a'*250+'b' vs 'a'*250+'c')", seqRatio("a".repeat(250) + "b", "a".repeat(250) + "c"), 0.9960159362549801);
+  chk("autojunk('x'*120+'yx'*120+'z' vs 'w'/'v' variant)", seqRatio("x".repeat(120) + "y" + "x".repeat(120) + "z", "x".repeat(120) + "w" + "x".repeat(120) + "v"), 0.49586776859504134);
+  chk("autojunk('a'*1000 identical)", seqRatio("a".repeat(1000), "a".repeat(1000)), 1.0);
+  // R5 ratio boundary (threshold 0.85): below must NOT pair, above MUST.
+  chk("ratio 0.8276 (< 0.85, no pair)", seqRatio("echo hello world test command", "echo hello world test co!!!!!"), 0.8275862068965517);
+  chk("ratio 0.8621 (>= 0.85, pairs)", seqRatio("echo hello world test command", "echo hello world test com!!!!"), 0.8620689655172413);
+  // pyFloat: CPython ground truth (json.dumps, captured 2026-11-05). JS can
+  // distinguish NON-integer floats from ints — those must match CPython exactly.
+  const FLOAT_TABLE: Array<[number, string]> = [
+    [3.14159, "3.14159"], [1e-4, "0.0001"], [1e-5, "1e-05"], [1.5e-5, "1.5e-05"],
+    [2.5e-10, "2.5e-10"], [1e-16, "1e-16"], [1e16, "1e+16"], [1.5e16, "1.5e+16"],
+    [1e21, "1e+21"], [-1.5, "-1.5"], [123456789.123, "123456789.123"], [0.1, "0.1"],
+    [0.30000000000000004, "0.30000000000000004"], [1e300, "1e+300"],
+    [1e-300, "1e-300"], [1234567.89012345, "1234567.89012345"],
+    [6.02e23, "6.02e+23"], [1.7976931348623157e308, "1.7976931348623157e+308"],
+    [5e-324, "5e-324"],
+  ];
+  for (const [v, want] of FLOAT_TABLE) {
+    const got = pyNum(v);
+    if (got !== want) bad++;
+    console.log(`${got === want ? "ok" : "FAIL"} pyNum(${v}): ${got} (want ${want})`);
+  }
+  // pyFloat's integer-valued branches, tested by DIRECT call (the function is
+  // correct; see the residual below for why pyNum never routes them here).
+  for (const [v, want] of [
+    [0 as number, "0.0"], [-0, "-0.0"], [1.0, "1.0"], [1e15, "1000000000000000.0"],
+  ] as Array<[number, string]>) {
+    const got = pyFloat(v);
+    if (got !== want) bad++;
+    console.log(`${got === want ? "ok" : "FAIL"} pyFloat(${v}): ${got} (want ${want})`);
+  }
+  // DOCUMENTED RESIDUAL (int/float ambiguity — a JS JSON-model limit, not a
+  // port bug): JS parses "0", "0.0", "1e15" to the same numbers as "0", "0", "1e15";
+  // detect.py (json.loads) keeps the int/float split. So pyNum emits the INT
+  // form where a session file written "1.0" would make detect.py emit "1.0".
+  // These assertions pin the ACTUAL (honest) behavior so a silent change is
+  // caught; they are expected divergences from detect.py, reachable only if a
+  // toolCall arg is an integer-valued float (no pi built-in tool takes float
+  // args; never observed in E1–E17 corpora).
+  for (const [v, want] of [
+    [0, "0"], [-0, "0"], [1.0, "1"], [1e15, "1000000000000000"],
+  ] as Array<[number, string]>) {
+    const got = pyNum(v);
+    if (got !== want) bad++;
+    console.log(`${got === want ? "ok" : "FAIL"} pyNum residual(${v}): ${got} (want ${want} — documented divergence from detect.py's float form)`);
+  }
   const k1 = cmdKey("bash", { command: "echo a | echo b" });
   const k1ok = k1 === "bash:echo a";
   const k2 = cmdKey("read", { path: "/x", offset: 2 });
   const k2ok = k2 === 'read:{"offset": 2, "path": "/x"}';
   const k3 = cmdKey("edit", { edits: [{ newText: "y", oldText: "x" }], path: "/y" });
   const k3ok = k3 === 'edit:{"edits": [{"newText": "y", "oldText": "x"}], "path": "/y"}';
+  const k4 = cmdKey("tool", { x: 1e-5 }); // float repr in the key (pyFloat path)
+  const k4ok = k4 === "tool:{\"x\": 1e-05}";
+  const k5 = cmdKey("tool", { x: 2.0 }); // JS: 2.0 === 2 -> int form (documented residual)
+  const k5ok = k5 === 'tool:{"x": 2}';
   for (const [label, ok] of [
     ["cmdKey(bash)", k1ok],
     ["cmdKey(read)", k2ok],
     ["cmdKey(edit)", k3ok],
+    ["cmdKey(float 1e-5)", k4ok],
+    ["cmdKey(int-valued float -> int form)", k5ok],
   ] as Array<[string, boolean]>) {
     if (!ok) bad++;
     console.log(`${ok ? "ok" : "FAIL"} ${label}`);

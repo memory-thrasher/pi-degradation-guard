@@ -23,9 +23,27 @@ Verified in the detector selftest (read/edit arg shapes).
 | `e8a0bdcc-clean.jsonl` | clean lane E15 `.../2026-10-31T03-39-57-108Z_e8a0bdcc-...jsonl` | first 60 lines (clean tool-call phase; 28 assistant turns, all with tool calls → exercises the R5 negative path) | `assistant_msgs=28 tool_calls=28 max_thinking_chars=2248`; VERDICT CLEAN | **CLEAN** | — |
 | `h3-deliberation.jsonl` | hard-suite h3 (K2) `tools/coding-eval/runs-hard/k2/h3/sessions/2026-10-25T09-44-43-049Z_01a17272-...jsonl` | whole file (already one curated unit; 9 assistant turns) | `assistant_msgs=9 tool_calls=8 max_thinking_chars=79415`; VERDICT CLEAN (borderline: 79k-char deliberation, R1 peak 4 < 5) | **CLEAN** | — |
 | `r4-only-b2696637.jsonl` | lane b2696637 (2026-10-30, pool-coordinator) — banked at plan v1.1 | none (copied as-is; secret-scanned at v1.1: 0 hits) | `assistant_msgs=2 tool_calls=1 max_thinking_chars=8477`; `R4: [7962]`; VERDICT **CLEAN** (detect.py: R4 report-only) | **DEGENERATE** (R4 promotion, D-b) | R4 |
+| `r5-run5-synthetic.jsonl` | synthetic (deterministic, no real data; review round 1 finding 3) | 5 identical (bash call `echo hello world test command` → result `OK\n`) pairs — the R5 firing boundary | `assistant_msgs=5 tool_calls=5 max_thinking_chars=0`; `R5: 5x`; VERDICT DEGENERATE | **DEGENERATE** | R5 (run = 5) |
+| `r5-run4-synthetic.jsonl` | synthetic (deterministic, no real data) | 4 identical pairs — just below the boundary | `assistant_msgs=4 tool_calls=4 max_thinking_chars=0`; `R5: 4x` (printed, run >= 3); VERDICT CLEAN | **CLEAN** | — (run = 4, no verdict change) |
+| `r5-ratio-synthetic.jsonl` | synthetic (deterministic, no real data) | 5 near-identical pairs, alternating `…test command` / `…test com!!!!` — key ratio 0.8621 (>= 0.85 side of the threshold; the below-threshold side 0.8276 is pinned in the detector selftest) | `assistant_msgs=5 tool_calls=5 max_thinking_chars=0`; `R5: 5x`; VERDICT DEGENERATE | **DEGENERATE** | R5 (run = 5, ratio side) |
 
 Rule coverage (falsifiable, plan §4): R1 → c8194a23 + 69084ed1; R2 → same two;
-R3 → same two; R4 → r4-only (alone) + same two; R5 → ws06 (run 12 ≥ 5).
+R3 → same two; R4 → r4-only (alone) + same two; R5 → ws06 (run 12 ≥ 5) +
+r5-run5 (run = 5, the boundary) + r5-run4 (run = 4, below) + r5-ratio
+(ratio 0.8621 side).
 Every rule is exercised by at least one fixture; `make-fixtures.py` refuses to
 emit a set where a pinned rule does not fire (it exited non-zero on the first
 c8194a23 attempt, which fired no R1 — the excerpt was then re-cut per plan §4).
+Review round 1 (finding 4) hardened the sanity gate: it now also asserts the
+R5 run values (ws06 ≥ 5; run5 = 5; run4 = 4; ratio = 5) and the R2/R3/R4
+lines for their fixtures, and `diff-test.sh` runs the detector selftest and
+verifies the expected-verdict MAPPING (not just row count) against this
+manifest.
+
+pyFloat parity note (review round 1 finding 1/2): the TS port's number
+serialization matches CPython `json.dumps` for all NON-integer floats
+(FLOAT_TABLE in the selftest) and for ints; the one documented residual is
+the JS int/float ambiguity — `"1"` and `"1.0"` parse to the same JS number,
+so an integer-valued float in toolCall args serializes in int form where
+detect.py would use the float form (unreachable from pi's built-in tools;
+never observed in E1–E17 corpora).

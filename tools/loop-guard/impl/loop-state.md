@@ -36,7 +36,7 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) | **PROBE COMPLETE (runs 2–4; all items answered; E17 + D-ac folded as v1.13.2)** — review round 1 in progress | — |
-| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | **BUILT + ORACLE GREEN (6/6 full parity incl. promotion)** — review round 1 in progress | — |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | **BUILT + ORACLE GREEN (9/9 fixtures + selftest, full parity incl. promotion)** — review round 1 findings adjudicated + applied (D-ad), re-review pending | — |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
@@ -48,9 +48,16 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
   - WS0: probe complete; review round 1 in progress (R4 Gemma + R6 Qwen, runner
     `impl/run-impl-ws0.sh`; the Qwen lane is gated behind the WS1 round's
     completion — Qwen-overlap VRAM guard, round-7 lesson).
-  - WS1: built, diff-test green; review round 1 in progress (R4 Gemma + R6
-    Qwen, runner `impl/run-impl-ws1.sh`).
-  - **NEXT:** adjudicate both review rounds (findings are testimony;
+  - WS1: built; review round 1 complete — 4 med + 1 low (all genuine, all applied, D-ad):
+    pyNum float repr now CPython-compatible (documented residual = JS int/float
+    ambiguity), autojunk branch pinned (the "inert" comment was false), R5
+    boundary (run 4/5, ratio 0.85) pinned by 3 synthetic fixtures + selftest
+    cases, make-fixtures sanity gate hardened, oracle now runs selftest +
+    manifest MAPPING check. Oracle after fold: `DIFF-TEST: GREEN (9/9 fixtures
+    + selftest)`.
+  - **NEXT:** re-review round (both WS0 and WS1 — the applied folds get
+    next-round verification as adversarial as the original review; WS0 round
+    1 was R4 clean + R6 pending, now running), then adjudicate, then bank. adjudicate both review rounds (findings are testimony;
     consequential claims re-verified), apply as v1.13.x folds + brief updates,
     re-run if high-or-above. Bank WS0/WS1 only after a clean (or adjudicated)
     round: review lanes ok + oracle green + named commit recorded here. Then
@@ -75,6 +82,7 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
   boundary abort = 1× stopReason "error"; PI_SUBAGENT_NAME predicate; CLI flags
   rejected) + loop-state
 - `0a34769` — impl review runner: WS0 round 1 (R4 Gemma + R6 Qwen, Qwen-overlap gate)
+- `f65fca2` — impl runners: fix RUN_DIR path (audit-run uses round- prefix)
 
 ## Open owner decisions
 
@@ -118,6 +126,30 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   option`, exit 1 ⇒ overrides are env vars + `/degradation` only.
 - Oracle: `tools/loop-guard/PROBE-RESULTS.md`; folded into the plan as **E17**
   + **D-ac** (v1.13.2, `cf2a91b`).
+
+### WS1 review round 1 (2026-11-05)
+- Lanes: R4 (Gemma) + R6 (Qwen) — second-family SATISFIED. Both ok.
+- R4: 1 med (pyNum float: `pyNum(1.0)` → "1" vs Python "1.0" — cmd_key
+  divergence on float args).
+- R6: 4 med + 1 low — (1) same pyNum seam, comment provably false, float path
+  zero-coverage (1e-5 → JS "0.00001" vs Python "1e-05"); (2) autojunk
+  "inert" comment false (tool name unsliced → keys can reach >= 200 chars) —
+  port verified bit-identical to CPython by R6 on 4 adversarial pairs;
+  (3) R5 firing boundary (run 4 vs 5; ratio just below/above 0.85) unpinned;
+  (4) make-fixtures sanity gate didn't enforce the manifest's claims (R2/R3/R4
+  lines, R5 run value); (5) oracle never ran the selftest; manifest
+  cross-check count-only.
+- Adjudication: 0 rejected, 0 downgraded — all genuine; both pyNum findings
+  independently corroborated across families.
+- Applied as D-ad (plan v1.13.3): pyFloat/pyExp CPython-compatible float repr
+  (19-case FLOAT_TABLE + 4 direct-branch cases + 4 labeled-residual cases in
+  the selftest); autojunk comment corrected + 3 CPython-pinned cases; 3
+  synthetic R5-boundary fixtures; selftest ratio cases on both sides of 0.85;
+  make-fixtures gate asserts R2/R3/R4 lines + R5 run values; diff-test runs
+  the selftest + manifest MAPPING check. Oracle: GREEN (9/9 + selftest);
+  secret-scan 0 hits.
+- WS0 round 1 (for the record): R4 (Gemma) CLEAN (NO FINDINGS, count=0); R6
+  (Qwen) pending (gated behind the WS1 round for Qwen-overlap VRAM safety).
 
 ### WS1 differential test (2026-11-05, pre-review)
 - `diff-test.sh` GREEN 6/6: per-rule fired set + final verdict identical to

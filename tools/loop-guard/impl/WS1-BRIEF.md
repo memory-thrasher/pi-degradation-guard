@@ -108,3 +108,48 @@ fixture provenance) → adjudicate → apply → re-audit until clean → oracle
 - Keep the port's surface minimal and pure: `evaluate(lines) → {verdict,
   rules:{...fired...}, stats:{...}}` — the same shape the log schema in
   plan §3.5 will consume.
+
+## Review round 1 (2026-11-05) — findings adjudicated + applied
+
+Two lanes (R4 correctness/Gemma, R6 testing/Qwen — second-family gate
+SATISFIED). Findings (telemetry; each re-verified before applying):
+
+- **med ×2 (R4 + R6, independent) — `pyNum` float formatting diverges from
+  Python `json.dumps` and had zero coverage.** R4: `pyNum(1.0)` → `"1"` vs
+  Python `"1.0"`. R6: the `if` was a no-op, the comment provably false, and
+  the float path (incl. `1e-5` → JS `"0.00001"` vs Python `"1e-05"`) was
+  untested. **Applied:** `pyFloat`/`pyExp` now implement CPython float repr
+  (shortest round-trip digits + Python notation rules: decimal iff
+  `-4 <= e < 16`, `".0"` on integer-valued decimals, `"e±dd"` exponent);
+  pinned by a 19-case `FLOAT_TABLE` against CPython ground truth in the
+  selftest. **One residual documented, not fixed:** JS `JSON.parse` maps
+  `"1"` and `"1.0"` to the same number, so an integer-valued float in
+  toolCall args serializes in int form where detect.py would use float form —
+  a JS JSON-model limit, unreachable from pi's built-in tools, never observed
+  in E1–E17; the selftest pins the ACTUAL behavior as a labeled divergence.
+- **med (R6) — autojunk "inert" comment false.** The non-bash key is
+  `name + ":" + dumps[:120]` and the tool NAME is unsliced, so MCP-style long
+  names (>= ~80 chars) yield keys >= 200 chars where CPython autojunk
+  (`B.length >= 200`) is ACTIVE in both. The port is correct (R6 probed 4
+  adversarial >= 200-char pairs, bit-identical); the comment was wrong and
+  the branch untested. **Applied:** comment corrected; 3 autojunk cases
+  pinned in the selftest against CPython values (incl. 0.4958… non-degenerate
+  and 0.9960… near-identical).
+- **med (R6) — R5 firing boundary (run 4 vs 5; ratio just below/above 0.85)
+  unpinned.** A regression of `run >= 5` → `>= 6` or `ratio >= 0.85` →
+  `>= 0.99` left the 6-fixture test fully green. **Applied:** 3 synthetic
+  fixtures — `r5-run5` (DEGENERATE, run = 5), `r5-run4` (CLEAN, run = 4
+  printed-only), `r5-ratio` (DEGENERATE, key ratio 0.8621 >= 0.85) — plus
+  below-threshold (0.8276) and above (0.8621) ratio pins in the selftest.
+- **med (R6) — `make-fixtures.py` sanity gate did not enforce the manifest's
+  claims** (checked R1 + verdicts only; R2/R3/R4 and the R5 run value were
+  unverified, so a ws06 run regressing to 3–4 or a re-copy that fired no R4
+  would pass). **Applied:** the gate now asserts R2/R3 lines for the two
+  degenerate fixtures, the R4 line for r4-only, and the R5 run VALUES
+  (ws06 >= 5, run5 = 5, run4 = 4, ratio = 5).
+- **low (R6) — oracle never ran the selftest; manifest cross-check was
+  count-only.** **Applied:** `diff-test.sh` runs `detector.ts --selftest` as
+  part of the oracle and verifies the expected-verdict MAPPING against
+  fixture-manifest.md (not just row count).
+
+Oracle after fold: `DIFF-TEST: GREEN (9/9 fixtures + selftest)`.

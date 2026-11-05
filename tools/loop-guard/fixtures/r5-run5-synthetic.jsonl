@@ -1,0 +1,10 @@
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "tc0", "name": "bash", "arguments": {"command": "echo hello world test command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "tc0", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "tc1", "name": "bash", "arguments": {"command": "echo hello world test command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "tc1", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "tc2", "name": "bash", "arguments": {"command": "echo hello world test command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "tc2", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "tc3", "name": "bash", "arguments": {"command": "echo hello world test command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "tc3", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "tc4", "name": "bash", "arguments": {"command": "echo hello world test command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "tc4", "content": [{"type": "text", "text": "OK\n"}]}}
