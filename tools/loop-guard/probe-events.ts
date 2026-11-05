@@ -34,10 +34,12 @@ const DIR =
 const RAW = path.join(DIR, "raw.jsonl");
 const STATE = path.join(DIR, "state.jsonl");
 
+// RUN-4: the model answered run-3's nudge with TEXT (it pasted the expected
+// command output instead of calling the tool). Make the tool call the only
+// possible compliance: no acknowledgment word, explicit "use the bash tool".
 const NUDGE_TEXT =
-  "PROBE-NUDGE: Acknowledge with exactly the word PROBE-OK. Then run this one " +
-  "bash command: printenv | grep '^PI_SUBAGENT' || echo MAIN-NO-SUBAGENT-ENV; " +
-  "echo probe-toolcall. Do nothing else.";
+  "PROBE-NUDGE: Use the bash tool to run exactly this command: " +
+  "printenv | grep '^PI_SUBAGENT' || echo MAIN-NO-SUBAGENT-ENV; echo probe-toolcall";
 const QUEUED_TEXT =
   "PROBE-QUEUED-FOLLOWUP: If this message reaches you, append the single line " +
   "QUEUED-DELIVERED at the end of your reply. If you never see this message, " +
@@ -92,6 +94,7 @@ export default function (pi: any) {
   let watchdogFired = false;
   let watchdog: any = null;
   let nudgeResponseStarted = false;
+  let nudgeResponseTurnStarted = false;
 
   function saveCtx(ctx: any) {
     if (ctx) lastCtx = ctx;
@@ -177,20 +180,65 @@ export default function (pi: any) {
     }
   }
 
-  // ---------- the nudge send (c2 send + d: from turn_end handler) ----------
-  function sendNudge() {
+  // ---------- the nudge send (c2 send + d) ----------
+  // RUN-2 FINDING: a send from the turn_end boundary handler is SILENTLY DROPPED
+  // (no session line, no turn) — turn_end runs before the run settles, so the
+  // session is not yet idle; the message queues onto the (aborted) run and is
+  // discarded with it. v3 therefore tries, in order:
+  //   NUDGE-A: agent_settled handler (the documented final-idle boundary —
+  //            "runs requested here start after all settled handlers finish")
+  //   NUDGE-B: 20 s after NUDGE-A if no turn has started (delayed fallback)
+  //   NUDGE-C: 60 s after NUDGE-A as last resort; then HINGE-FAILED + shutdown
+  function sendNudge(which: string) {
     if (nudgeSent) return;
     nudgeSent = true;
     nudgeSentTs = Date.now();
+    if (phase === "await-aborted-turn-end" || phase === "burn") phase = "await-nudge-response";
     try {
       pi.sendUserMessage(NUDGE_TEXT);
       st("NUDGE-SENT", {
+        which,
         wallSinceAbortBeginMs: abortBeginTs ? Date.now() - abortBeginTs : null,
-        from: "turn_end handler of the (aborted) first turn",
       });
     } catch (e: any) {
-      st("NUDGE-SEND-ERROR", { message: String(e?.message || e) });
+      st("NUDGE-SEND-ERROR", { which, message: String(e?.message || e) });
     }
+    nudgeSentWhich = which;
+  }
+
+  let nudgeSentWhich: string | null = null;
+  let noTurnTimers: any[] = [];
+  function armNoTurnFallbacks(ctx: any, settledTs: number) {
+    noTurnTimers.push(
+      setTimeout(() => {
+        if (!nudgeSent || nudgeResponseStarted) return;
+        st("NO-TURN-AFTER-SETTLED-SEND", {
+          ms: Date.now() - settledTs,
+          next: "NUDGE-B (delayed 20 s fallback)",
+        });
+        sendNudge("B-delayed-20s-after-settled");
+        noTurnTimers.push(
+          setTimeout(() => {
+            if (!nudgeSent || nudgeResponseStarted) return;
+            st("NO-TURN-AFTER-SETTLED-SEND", {
+              ms: Date.now() - settledTs,
+              next: "NUDGE-C (last resort 60 s)",
+            });
+            sendNudge("C-delayed-60s-last-resort");
+            noTurnTimers.push(
+              setTimeout(() => {
+                if (!nudgeSent || nudgeResponseStarted) return;
+                st("HINGE-FAILED", {
+                  detail:
+                    "no fresh turn after any send sequence (turn_end-dropped per run-2; settled/delayed sends also produced no turn)",
+                });
+                shutdown("hinge-failed", ctx);
+              }, 30_000),
+            );
+          }, 40_000),
+        );
+      }, 20_000),
+    );
   }
 
   // ---------- boundary abort (c: turn that ended with tool calls) ----------
@@ -267,8 +315,18 @@ export default function (pi: any) {
   });
   pi.on("agent_settled", (e: any, ctx: any) => {
     saveCtx(ctx);
+    const settledTs = Date.now();
     raw("agent_settled", { aborted: e?.aborted, keys: e ? Object.keys(e) : null });
     st("AGENT_SETTLED", { aborted: e?.aborted, phase, turnEndCount });
+    // c2 hinge, v3 primary sequence: send the nudge at the final-idle boundary
+    // (agent_settled of the ABORTED run). RUN-2: the turn_end-boundary send is
+    // dropped — this is the documented place where "runs requested here start
+    // after all settled handlers finish".
+    if (e?.aborted === true && phase === "await-aborted-turn-end") {
+      st("SETTLED-ABORTED-RUN — sending nudge from agent_settled handler", {});
+      sendNudge("A-agent-settled-handler");
+      armNoTurnFallbacks(ctx, settledTs);
+    }
     // Shutdown point: run 2 (nudge response) settled AFTER the boundary abort.
     if (boundaryAborted && !watchdogFired) {
       setTimeout(() => shutdown("agent_settled-post-boundary", ctx), 500);
@@ -293,7 +351,11 @@ export default function (pi: any) {
   pi.on("turn_start", (e: any, ctx: any) => {
     saveCtx(ctx);
     raw("turn_start", e);
-    st("TURN_START", { turnIndex: e?.turnIndex, phase });
+    st("TURN_START", { turnIndex: e?.turnIndex, phase, nudgeSent: nudgeSent, nudgeWhich: nudgeSentWhich });
+    if (nudgeSent && !nudgeResponseTurnStarted) {
+      nudgeResponseTurnStarted = true;
+      st("NUDGE-RESPONSE-TURN-STARTED", { nudgeWhich: nudgeSentWhich });
+    }
   });
 
   pi.on("message_start", (e: any, ctx: any) => {
@@ -330,6 +392,7 @@ export default function (pi: any) {
         nudgeResponseStarted = true;
         firstResponseTokenTs = Date.now();
         st("NUDGE-RESPONSE-FIRST-TOKEN", {
+          nudgeWhich: nudgeSentWhich,
           wallSinceNudgeSentMs: nudgeSentTs ? Date.now() - nudgeSentTs : null,
         });
       }
@@ -381,10 +444,11 @@ export default function (pi: any) {
         // turn 1 ended WITHOUT the mid-stream cut triggering (thinking too short)
         st("CAUTION-midstream-not-triggered", { thinkingChars, textChars, sawThinkingDelta });
         if (!queuedSent) sendQueued();
-        sendNudge(); // c2 send path still exercised, from a turn_end handler
+        // nudge will be sent from agent_settled (v3) — nothing to do here
       } else if (phase === "await-aborted-turn-end") {
         st("ABORTED-TURN-ENDED", { outcome: e?.outcome, stopReason: e?.message?.stopReason });
-        sendNudge(); // (c2) + (d): the nudge, from the aborted turn's turn_end handler
+        // v3: NO send here — run-2 proved the turn_end-boundary send is dropped;
+        // the nudge goes out from agent_settled (see agent_settled handler).
       } else if (phase === "await-nudge-response") {
         const tr = Array.isArray(e?.toolResults) ? e.toolResults.length : 0;
         if (tr > 0) {

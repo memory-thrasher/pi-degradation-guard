@@ -1,0 +1,27 @@
+{"ts":1793907716559,"state":"SESSION_START","piVersion":"n/a","platform":"linux","node":"v25.7.0","pid":649324}
+{"ts":1793907724181,"state":"TURN_START","turnIndex":0,"phase":"init","nudgeSent":false,"nudgeWhich":null}
+{"ts":1793907734565,"state":"QUEUED-SEND-BEGIN","deliverAs":"followUp","phase":"burn"}
+{"ts":1793907734565,"state":"QUEUED-SEND-OK"}
+{"ts":1793907734615,"state":"MIDSTREAM-ABORT-BEGIN","thinkingChars":2504,"textChars":0,"sawThinkingDelta":true,"sawTextDelta":false,"deltaTypes":["thinking_start","thinking_delta"],"msgUpdateCount":619}
+{"ts":1793907734616,"state":"MIDSTREAM-ABORT-CALLED","wallMs":1}
+{"ts":1793907734617,"state":"MESSAGE_END.assistant","shape":{"role":"assistant","stopReason":"aborted","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"blocks":[{"type":"thinking","len":2504}]},"thinkingChars":2504}
+{"ts":1793907734618,"state":"TURN_END","turnEndCount":1,"turnIndex":0,"outcome":"aborted","stopReason":"aborted","toolResults":0,"messageShape":{"role":"assistant","stopReason":"aborted","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"blocks":[{"type":"thinking","len":2504}]},"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"wallSinceStartMs":18058}
+{"ts":1793907734618,"state":"ABORTED-TURN-ENDED","outcome":"aborted","stopReason":"aborted"}
+{"ts":1793907734618,"state":"AGENT_SETTLED","aborted":true,"phase":"await-aborted-turn-end","turnEndCount":1}
+{"ts":1793907734618,"state":"SETTLED-ABORTED-RUN — sending nudge from agent_settled handler"}
+{"ts":1793907734618,"state":"NUDGE-SENT","which":"A-agent-settled-handler","wallSinceAbortBeginMs":3}
+{"ts":1793907734619,"state":"TURN_START","turnIndex":0,"phase":"await-nudge-response","nudgeSent":true,"nudgeWhich":"A-agent-settled-handler"}
+{"ts":1793907734619,"state":"NUDGE-RESPONSE-TURN-STARTED","nudgeWhich":"A-agent-settled-handler"}
+{"ts":1793907735226,"state":"NUDGE-RESPONSE-FIRST-TOKEN","nudgeWhich":"A-agent-settled-handler","wallSinceNudgeSentMs":608}
+{"ts":1793907755649,"state":"MESSAGE_END.assistant","shape":{"role":"assistant","stopReason":"toolUse","usage":{"input":53,"output":1797,"cacheRead":3005,"cacheWrite":0,"reasoning":0,"totalTokens":4855,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"blocks":[{"type":"thinking","len":7065},{"type":"toolCall"}]},"thinkingChars":7065}
+{"ts":1793907755661,"state":"TURN_END","turnEndCount":2,"turnIndex":0,"outcome":"completed","stopReason":"toolUse","toolResults":1,"messageShape":{"role":"assistant","stopReason":"toolUse","usage":{"input":53,"output":1797,"cacheRead":3005,"cacheWrite":0,"reasoning":0,"totalTokens":4855,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"blocks":[{"type":"thinking","len":7065},{"type":"toolCall"}]},"usage":{"input":53,"output":1797,"cacheRead":3005,"cacheWrite":0,"reasoning":0,"totalTokens":4855,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0,"totalFromProvider":false}},"wallSinceStartMs":39102}
+{"ts":1793907755661,"state":"NUDGE-RESPONSE-TURN-ENDED-WITH-TOOLCALL","toolResults":1}
+{"ts":1793907755661,"state":"BOUNDARY-ABORT-BEGIN","turnEndCount":2}
+{"ts":1793907755661,"state":"BOUNDARY-ABORT-RESOLVED","wallMs":0}
+{"ts":1793907755662,"state":"TURN_START","turnIndex":1,"phase":"await-post-boundary","nudgeSent":true,"nudgeWhich":"A-agent-settled-handler"}
+{"ts":1793907755663,"state":"MESSAGE_END.assistant","shape":{"role":"assistant","stopReason":"error","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"blocks":[]},"thinkingChars":0}
+{"ts":1793907755664,"state":"TURN_END","turnEndCount":3,"turnIndex":1,"outcome":"error","stopReason":"error","toolResults":0,"messageShape":{"role":"assistant","stopReason":"error","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"blocks":[]},"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"wallSinceStartMs":39104}
+{"ts":1793907755664,"state":"POST-BOUNDARY-TURN_END","turnEndCount":3,"turnIndex":1,"outcome":"error","stopReason":"error","toolResults":0,"messageShape":{"role":"assistant","stopReason":"error","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"blocks":[]},"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"wallSinceStartMs":39104}
+{"ts":1793907755664,"state":"AGENT_SETTLED","aborted":true,"phase":"await-post-boundary","turnEndCount":3}
+{"ts":1793907756164,"state":"SHUTDOWN","label":"agent_settled-post-boundary","wallMs":39605,"turnEndCount":3,"postBoundaryTurnEnds":1}
+{"ts":1793907756221,"state":"SESSION_SHUTDOWN_EVENT","phase":"done"}
