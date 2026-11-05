@@ -34,8 +34,8 @@ Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13, commit
 
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
-| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) | NOT STARTED | — |
-| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | NOT STARTED | — |
+| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) | PROBE RUN-1 DONE (partial data: deltas + turn_end shape captured; state-machine phase bug found & fixed) → PROBE RUN-2 IN FLIGHT | — |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | BUILT + ORACLE GREEN (6/6 full parity); under review | — |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
@@ -52,6 +52,12 @@ Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13, commit
 
 (none yet)
 
+### Commits so far (not banks — banking requires review-clean + oracle green)
+- `23f394c` — loop scaffold: this state file + WS0/WS1 briefs
+- `f2f0033` — WS0 probe (events + runner, phase fix) + WS1 port & fixtures
+- (this commit) — detector.ts record moved into repo (D-ab, symlink at
+  extension path); plan v1.13.1; brief/state updates
+
 ## Open owner decisions
 
 None — all confirm-mes resolved by owner direction 2026-11-04/05 (plan §13).
@@ -61,6 +67,24 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
 ## Round outcomes
 
 (round = audit → adjudicate → apply → re-audit until clean → oracle, per WS)
+
+### WS0 probe run-1 (2026-11-05, pre-review)
+- Run completed one natural turn (thinking 9,343 chars + text 13,339 chars,
+  stopReason=stop) and idled to the 600 s watchdog — the nudge/abort sequence
+  never executed.
+- ROOT CAUSE (authoring defect in the probe itself — 02's fold-defect class,
+  caught by the live run before review): the threshold/abort logic is gated on
+  `phase === "burn"`, but no code path ever set `phase` to `"burn"` (it stayed
+  `"init"`). Fixed: first assistant `message_start` arms the burn phase. (Also fixed: the first-token wall-time
+  check was gated on the wrong phase — it must fire during
+  `await-nudge-response`.)
+- VALUABLE DATA SAVED FROM RUN-1 (item a is already answered):
+  streaming DOES expose thinking deltas — `thinking_start` then `thinking_delta`
+  events (each with `delta` text + growing `partial`), plus `text_delta`;
+  `turn_end` raw keys confirmed: [type, turnIndex, message, toolResults,
+  messageEntryId, toolResultEntryIds, outcome, entries, continue, context].
+- Lesson applied: probe state-machine transitions get an explicit arm step
+  (no implicit phases), and run-2's state log must show every transition.
 
 ## Rules in force (from 02/03 process standards)
 

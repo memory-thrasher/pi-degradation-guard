@@ -1,6 +1,6 @@
 # Implementation Plan — loop-guard (in-harness degeneration guard)
 
-v1.13 — 2026-11-05. Plan of record (authoritative copy: this file).
+v1.13.1 — 2026-11-05. Plan of record (authoritative copy: this file).
 Audit trail: v1 (2026-11-02) → round-1 plan audit: P4 (Gemma, family B)
 complete with 3×med findings, applied as D-f/D-g/D-h; P1–P3 (Q4) interrupted
 by an external Q4 unload/respawn cycle on the router (infrastructure, not
@@ -350,8 +350,10 @@ set / oracle per workstream.
     scope predicate) close on this evidence; D-x is owner-directed — no
     owner gate remains in WS0.
 - WS1 `port-detector`: TS port of detect.py (pure module, no pi imports).
-  - Files: `~/.pi/agent/extensions/loop-guard/detector.ts`,
-    `tools/loop-guard/diff-test.sh`, `tools/loop-guard/fixtures/` (6 files:
+  - Files: `tools/loop-guard/detector.ts` (record in the repo; the extension
+    path `~/.pi/agent/extensions/loop-guard/detector.ts` is a symlink to it —
+    single source of truth in git, D-ab), `tools/loop-guard/diff-test.sh`,
+    `tools/loop-guard/fixtures/` (6 files:
     `c8194a23` degenerate turns, `69084ed1` sweep turn, ws06 action-loop
     excerpt, `e8a0bdcc` clean excerpt, hard-suite h3 deliberation borderline,
     `r4-only-b2696637` — pure-R4 turn, banked at v1.1: real Gemma turn from
@@ -635,6 +637,7 @@ in scope).
 | D-y (v1.11, owner direction 2026-11-04): handoff (fresh session) REMOVED from scope "for now" — "it's more complex than it seems because we might degrade the instruction quality after it fires a few times, and tracking it across sessions would be an annoyance" (owner). Verified revival facts pinned in §3.4 Deferred (E12 command-context-only `ctx.newSession()`; `expandPromptTemplates` dispatch; round-7 template constraints); A3 deferred with it | owner-directed | no |
 | D-z (v1.12, owner second direction 2026-11-05): **the nudge must CUT the in-flight turn at detection** — "I would expect the nudge to stop the in-flight turn as soon as degradation is detected, to limit the presence of the past loop in the conversation history, which we have identified as a strong trigger for further degradation" (owner). Consequences pinned: (1) design principle = history is the trigger ⇒ detect → cut at detection (minimize degenerate residue) → nudge at the reset point — the owner's manual flow (interrupt → prompt) mechanized; my v1.11 pin "the nudge does not stop the in-flight turn" SUPERSEDED (it had misread the manual flow as wait-for-completion); (2) **NUDGE = CUT + PROSE** — `ctx.abort()` the in-flight generation (mid-stream) or prevent the next turn (boundary detection / R5), THEN `sendUserMessage(prose)`; recurrence inside the window = CUT + loud (no second nudge); (3) mid-stream detection promoted from v1.1-optional to CORE for the thinking class: R1 tile counter (≥5, monotonic within a block ⇒ safe by E5) + burn watcher (thinking > 4000 chars, no tool/text yet); (4) NEW E15 datum (verified 2026-11-05): clean lane e8a0bdcc, 136 turns, max thinking = 3,265 chars, 0 turns > 4000 ⇒ both mid-stream cut surfaces empirically safe (legit peak 27% below the burn threshold); (5) **recovery hinge WS0(c2)-gated**: `sendUserMessage` after a mid-stream abort must start a fresh turn in the same session — if unsupported, the nudge degrades to cut + loud + prose-in-session for human resume (today's manual flow) and is REPORTED, not silently shipped; (6) WS0 gains (a2) aborted-partial-message shape + (c2) the hinge; A2.1 = cut-at-detection bait with the probe-conditional residue bound; R5 cut = boundary (prevent next iteration — one fewer near-identical pair in history) | owner-directed; supersedes the v1.11 nudge-delivery pin | no |
 | D-aa (v1.13, owner correction 2026-11-05): the recovery hinge re-characterized per owner — "if the interruption does not allow sending a further message, then we interrupted incorrectly. In the UI, I can interrupt a turn and then provide a new prompt, and I have observed the main turn interrupting an agent too, so I strongly believe that same action is achievable in code from the extension, too." **Confirmed in the installed 1.5.0 source (E16)**: the extension's `ctx.abort()` IS the session's own `abort()` (the TUI Escape's chokepoint — agent-session.js:2837→1989); `pi.sendUserMessage` → `prompt()` → `_startRun` (fresh turn) when idle, `deliverAs: "followUp"`/`"steer"` queues while streaming. Hence WS0(c2) is LIVE CONFIRMATION + mechanics pinning (exact sequence, response shape, abort→first-token wall), NOT a risk-with-fallback; the plan's "degrades to manual resume" framing is removed (kept only as the upstream-divergence interim) | owner correction + orchestrator source verification; supersedes the D-z hinge framing | no |
+| D-ab (v1.13.1, implementation-loop decision 2026-11-05): detector.ts record lives in the repo (`tools/loop-guard/detector.ts`); the extension path is a SYMLINK to it. Rationale: banking requires a named commit (process standard 02) and a workstream's code must be reviewable in-repo; the installed extensions under `~/.pi` are otherwise real files, but loop-guard's record of truth is this repo | implementation detail of the owner-directed implementation loop; no product change | no |
 
 ## 13. confirm-me flags (owner)
 

@@ -42,9 +42,11 @@ Wave 0. Parallel with WS0 (no dependency between their outputs).
 ## File set
 
 In scope:
-- `~/.pi/agent/extensions/loop-guard/detector.ts` — the pure detector port.
-  (The extension dir may be created by WS1 for this ONE file; `index.ts`,
-  `config.json` are WS2's and must NOT be created here.)
+- `~/projects/pi/tools/loop-guard/detector.ts` — the pure detector port
+  (RECORD in the repo, D-ab); the extension path
+  `~/.pi/agent/extensions/loop-guard/detector.ts` is a symlink to it (single
+  source of truth in git). (`index.ts`, `config.json` are WS2's and must NOT
+  be created here.)
 - `~/projects/pi/tools/loop-guard/diff-test.sh` — the differential runner
   (POSIX-safe: `/bin/sh` is dash; if bash is required, `#!/usr/bin/env bash`).
 - `~/projects/pi/tools/loop-guard/fixtures/` — the 6 fixture files (excerpted
@@ -58,6 +60,8 @@ In scope:
 Explicitly out of scope:
 - `index.ts`, `config.json`, the `/degradation` command, logging, the signal
   file — all WS2.
+- The symlink target may be run either way: `node tools/loop-guard/detector.ts`
+  or via the symlinked extension path (realpath-robust CLI gate).
 - The incremental `update(state, msg, results)` entry point is a WS2 concern
   ONLY if the live wiring needs it — WS1 ships `evaluate(sessionLines)` (the
   file/diff-test path) and the pure rule primitives; the incremental fold +

@@ -1,0 +1,429 @@
+// detector.ts — behavior-identical TS port of tools/k2-loop-test/detect.py (WS1).
+// PURE MODULE: no pi imports, no I/O beyond the CLI entry. Run: node detector.ts <session.jsonl>
+//
+// Pinned expressions (plan §3.2, quoted from detect.py):
+//   R1 tiles:  units = [t[i:i+30] for i in range(0, len(t)-30, 30)]  (non-overlapping, from offset 0)
+//              fires iff Counter(units).most_common(1)[0] count >= 5 (only if one thinking block len > 300)
+//   R2/R4:     tlen/text = per-message SUM of all thinking blocks / all text blocks
+//   R5:        pending set by EVERY assistant message to its LAST toolCall key or None;
+//              a toolResult emits one (key, resultText) item only if pending !== None, then clears;
+//              run += 1 iff res non-empty && res === prev.res && seqRatio(prev.key, key) >= 0.85,
+//              else run = 1; fires iff best run >= 5
+//   cmd_key:   bash: "bash:" + cmd.split(" | ")[0].strip()[:120]
+//              else:  name + ":" + pyJsonDumps(args, sort_keys=True)[:120]
+//   verdict (detect.py reference): DEGENERATE iff R1 or R2 or R5
+//   verdict (guard, D-b promotion): DEGENERATE iff R1 or R2 or R4 or R5  (R3 stays report-only)
+//
+// seqRatio: exact port of CPython difflib.SequenceMatcher(None, a, b).ratio()
+// (autojunk ported too — inert here, cmd keys are < 200 chars). Same IEEE-754
+// arithmetic (2.0 * M / T) => bit-identical results to the Python reference.
+
+export interface DetResult {
+  verdict: "CLEAN" | "DEGENERATE"; // guard verdict (R4 promotion applied)
+  detectPyVerdict: "CLEAN" | "DEGENERATE"; // reference verdict (R1∨R2∨R5)
+  fired: { R1: boolean; R2: boolean; R3: boolean; R4: boolean; R5: boolean };
+  stats: {
+    n_msg: number;
+    n_tool: number;
+    tmax: number;
+    reps: Array<{ n: number; tile: string }>;
+    stalls: number[];
+    aborts: number[];
+    burns: number[];
+    loop_run: number;
+    loop_cmd: string;
+  };
+}
+
+// ---------- Python-compatible JSON serialization (json.dumps defaults) ----------
+
+function cmpCodepoint(a: string, b: string): number {
+  const ca = Array.from(a),
+    cb = Array.from(b);
+  const n = Math.min(ca.length, cb.length);
+  for (let i = 0; i < n; i++) {
+    const pa = ca[i].codePointAt(0)!,
+      pb = cb[i].codePointAt(0)!;
+    if (pa !== pb) return pa - pb;
+  }
+  return ca.length - cb.length;
+}
+
+function pyStr(s: string): string {
+  let out = '"';
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (cp < 0x20) {
+      const map: Record<number, string> = { 8: "\\b", 9: "\\t", 10: "\\n", 12: "\\f", 13: "\\r" };
+      out += map[cp] || "\\u" + cp.toString(16).padStart(4, "0");
+    } else if (cp > 0x7e) {
+      // ensure_ascii=True: non-ASCII as \uXXXX (surrogate pair when > 0xffff)
+      if (cp > 0xffff) {
+        const hi = 0xd800 + ((cp - 0x10000) >> 10);
+        const lo = 0xdc00 + ((cp - 0x10000) & 0x3ff);
+        out +=
+          "\\u" + hi.toString(16).padStart(4, "0") +
+          "\\u" + lo.toString(16).padStart(4, "0");
+      } else {
+        out += "\\u" + cp.toString(16).padStart(4, "0");
+      }
+    } else out += ch;
+  }
+  return out + '"';
+}
+
+function pyNum(n: number): string {
+  if (Number.isInteger(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER) return n.toString();
+  return n.toString(); // Python repr(float) and JS shortest round-trip agree on finite values
+}
+
+function pyDumps(v: unknown): string {
+  if (v === null) return "null";
+  if (v === undefined) return "null"; // not producible from parsed JSON
+  if (Array.isArray(v)) return "[" + v.map(pyDumps).join(", ") + "]";
+  const t = typeof v;
+  if (t === "object") {
+    const keys = Object.keys(v as object).sort(cmpCodepoint);
+    return "{" + keys.map((k) => pyStr(k) + ": " + pyDumps((v as Record<string, unknown>)[k])).join(", ") + "}";
+  }
+  if (t === "string") return pyStr(v as string);
+  if (t === "number") return pyNum(v as number);
+  if (t === "boolean") return v ? "true" : "false";
+  return "null";
+}
+
+// ---------- cmd_key (exact detect.py form) ----------
+
+function cmdKey(name: string, args: unknown): string {
+  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  if (name === "bash") {
+    const cmd = typeof a.command === "string" ? a.command : "";
+    const seg = cmd.split(" | ")[0].trim().slice(0, 120);
+    return "bash:" + seg;
+  }
+  return name + ":" + pyDumps(args).slice(0, 120);
+}
+
+// ---------- difflib.SequenceMatcher.ratio — exact port ----------
+
+function seqRatio(a: string, b: string): number {
+  const A = Array.from(a),
+    B = Array.from(b);
+  // b2j index
+  const b2j = new Map<string, number[]>();
+  for (let i = 0; i < B.length; i++) {
+    const elt = B[i];
+    let arr = b2j.get(elt);
+    if (!arr) {
+      arr = [];
+      b2j.set(elt, arr);
+    }
+    arr.push(i);
+  }
+  // autojunk (CPython: active iff len(b) >= 200; popular elements dropped from index)
+  if (B.length >= 200) {
+    const ntiles = Math.floor(B.length / 100) + 1;
+    for (const [elt, idxs] of Array.from(b2j.entries())) {
+      if (idxs.length > ntiles) b2j.delete(elt);
+    }
+  }
+
+  function findLongestMatch(alo: number, ahi: number, blo: number, bhi: number): [number, number, number] {
+    let besti = alo,
+      bestj = blo,
+      bestsize = 0;
+    let j2len: Record<number, number> = {};
+    for (let i = alo; i < ahi; i++) {
+      const newj2len: Record<number, number> = {};
+      const js = b2j.get(A[i]);
+      if (js) {
+        for (const j of js) {
+          if (j < blo) continue;
+          if (j >= bhi) break;
+          const k = (j2len[j - 1] || 0) + 1;
+          newj2len[j] = k;
+          if (k > bestsize) {
+            besti = i - k + 1;
+            bestj = j - k + 1;
+            bestsize = k;
+          }
+        }
+      }
+      j2len = newj2len;
+    }
+    // extend best match both ways (isjunk is a no-op with isjunk=None and empty junk set)
+    while (besti > alo && bestj > blo && A[besti - 1] === B[bestj - 1]) {
+      besti--;
+      bestj--;
+      bestsize++;
+    }
+    while (besti + bestsize < ahi && bestj + bestsize < bhi && A[besti + bestsize] === B[bestj + bestsize]) {
+      bestsize++;
+    }
+    return [besti, bestj, bestsize];
+  }
+
+  const matchingBlocks: Array<[number, number, number]> = [];
+  const queue: Array<[number, number, number, number]> = [[0, A.length, 0, B.length]];
+  while (queue.length) {
+    const [alo, ahi, blo, bhi] = queue.pop()!;
+    const [i, j, k] = findLongestMatch(alo, ahi, blo, bhi);
+    if (i < ahi && j < bhi && k) {
+      if (i > alo && j > blo) queue.push([alo, i, blo, j]);
+      if (i + k < ahi && j + k < bhi) queue.push([i + k, ahi, j + k, bhi]);
+      matchingBlocks.push([i, j, k]);
+    }
+  }
+  matchingBlocks.sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+  // merge adjacent blocks (CPython get_matching_blocks)
+  const nonAdjacent: Array<[number, number, number]> = [];
+  let i1: number | null = null,
+    j1 = 0,
+    k1 = 0;
+  for (const [i2, j2, k2] of matchingBlocks) {
+    if (i1 !== null && i1 + k1 === i2 && j1 + k1 === j2) {
+      k1 += k2;
+    } else {
+      if (i1 !== null) nonAdjacent.push([i1, j1, k1]);
+      i1 = i2;
+      j1 = j2;
+      k1 = k2;
+    }
+  }
+  if (i1 !== null) nonAdjacent.push([i1, j1, k1]);
+  nonAdjacent.push([A.length, B.length, 0]);
+  const matches = nonAdjacent.reduce((s, t) => s + t[2], 0);
+  const length = A.length + B.length;
+  return length ? (2.0 * matches) / length : 1.0;
+}
+
+// ---------- analyze (exact port) ----------
+
+interface CountEntry {
+  n: number;
+  tile: string;
+  firstSeen: number;
+}
+
+function mostCommonOne(units: string[]): { n: number; tile: string } | null {
+  const counts = new Map<string, CountEntry>();
+  let order = 0;
+  for (const u of units) {
+    let e = counts.get(u);
+    if (!e) {
+      e = { n: 0, tile: u, firstSeen: order++ };
+      counts.set(u, e);
+    }
+    e.n++;
+  }
+  let best: CountEntry | null = null;
+  for (const e of counts.values()) {
+    if (!best || e.n > best.n || (e.n === best.n && e.firstSeen < best.firstSeen)) best = e;
+  }
+  return best ? { n: best.n, tile: best.tile } : null;
+}
+
+function analyze(lines: string[]) {
+  const reps: Array<{ n: number; tile: string }> = [];
+  const stalls: number[] = [];
+  const aborts: number[] = [];
+  const burns: number[] = [];
+  let n_msg = 0,
+    n_tool = 0,
+    tmax = 0;
+  for (const line of lines) {
+    let d: any;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (d?.type !== "message") continue;
+    const m = d?.message ?? {};
+    if (m?.role !== "assistant") continue;
+    const c = m.content;
+    if (!Array.isArray(c)) continue;
+    n_msg++;
+    let has_tool = false;
+    let text = "";
+    let tlen = 0;
+    for (const x of c) {
+      const k = x?.type;
+      if (k === "toolCall") {
+        has_tool = true;
+        n_tool++;
+      } else if (k === "text") {
+        text += typeof x.text === "string" ? x.text : "";
+      } else if (k === "thinking") {
+        const t = typeof x.thinking === "string" ? x.thinking : "";
+        tlen += t.length;
+        if (t.length > tmax) tmax = t.length;
+        if (t.length > 300) {
+          const units: string[] = [];
+          for (let i = 0; i < t.length - 30; i += 30) units.push(t.slice(i, i + 30));
+          if (units.length) {
+            const w = mostCommonOne(units);
+            if (w && w.n >= 5) reps.push({ n: w.n, tile: w.tile.slice(0, 50) });
+          }
+        }
+      }
+    }
+    if (tlen > 8000 && !has_tool && text.length < 50) stalls.push(tlen);
+    if (m.stopReason === "aborted" && tlen > 4000 && !has_tool) aborts.push(tlen);
+    if (m.stopReason === "length" && tlen > 4000 && text.length < 50) burns.push(tlen);
+  }
+  return { reps, stalls, aborts, burns, n_msg, n_tool, tmax };
+}
+
+// ---------- action_loop (exact port) ----------
+
+function actionLoop(lines: string[]): { best: number; bestCmd: string } {
+  const items: Array<[string, string]> = [];
+  let pending: string | null = null;
+  for (const line of lines) {
+    let d: any;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (d?.type !== "message") continue;
+    const m = d?.message ?? {};
+    const role = m?.role;
+    if (role === "assistant") {
+      let key: string | null = null;
+      const c = Array.isArray(m.content) ? m.content : [];
+      for (const x of c) {
+        if (x && typeof x === "object" && x.type === "toolCall") {
+          key = cmdKey(x.name ?? "", x.arguments);
+        }
+      }
+      pending = key;
+    } else if (role === "toolResult" && pending !== null) {
+      let txt = "";
+      const c = Array.isArray(m.content) ? m.content : [];
+      for (const x of c) {
+        if (x && typeof x === "object") txt += typeof x.text === "string" ? x.text : "";
+      }
+      items.push([pending, txt]);
+      pending = null;
+    }
+  }
+  let run = 0,
+    best = 0,
+    bestCmd = "";
+  let prev: [string, string] | null = null;
+  for (const [key, res] of items) {
+    if (prev !== null && res !== "" && res === prev[1] && seqRatio(prev[0], key) >= 0.85) {
+      run += 1;
+    } else {
+      run = 1;
+    }
+    prev = [key, res];
+    if (run > best) {
+      best = run;
+      bestCmd = key;
+    }
+  }
+  return { best, bestCmd };
+}
+
+// ---------- evaluate ----------
+
+export function evaluate(lines: string[]): DetResult {
+  const a = analyze(lines);
+  const { best: loop_run, bestCmd: loop_cmd } = actionLoop(lines);
+  const fired = {
+    R1: a.reps.length > 0,
+    R2: a.stalls.length > 0,
+    R3: a.aborts.length > 0,
+    R4: a.burns.length > 0,
+    R5: loop_run >= 5,
+  };
+  const detectPyVerdict: "CLEAN" | "DEGENERATE" = fired.R1 || fired.R2 || fired.R5 ? "DEGENERATE" : "CLEAN";
+  const verdict: "CLEAN" | "DEGENERATE" = fired.R1 || fired.R2 || fired.R4 || fired.R5 ? "DEGENERATE" : "CLEAN";
+  return {
+    verdict,
+    detectPyVerdict,
+    fired,
+    stats: {
+      n_msg: a.n_msg,
+      n_tool: a.n_tool,
+      tmax: a.tmax,
+      reps: a.reps,
+      stalls: a.stalls,
+      aborts: a.aborts,
+      burns: a.burns,
+      loop_run,
+      loop_cmd,
+    },
+  };
+}
+
+// ---------- self-test (ratio + cmd_key) — run: node detector.ts --selftest ----------
+// ratio expectations are Python ground truth (difflib.SequenceMatcher(None,a,b).ratio(),
+// captured 2026-11-05): greedy longest-match recursion, NOT full LCS.
+
+function selfTest(): number {
+  let bad = 0;
+  const chk = (label: string, got: number, want: number) => {
+    const ok = Math.abs(got - want) < 1e-15;
+    if (!ok) bad++;
+    console.log(`${ok ? "ok" : "FAIL"} ${label}: ${got} (want ${want})`);
+  };
+  chk("ratio('','')", seqRatio("", ""), 1.0);
+  chk("ratio('abc','abc')", seqRatio("abc", "abc"), 1.0);
+  chk("ratio('abc','')", seqRatio("abc", ""), 0.0);
+  chk("ratio('abcd','bcda')", seqRatio("abcd", "bcda"), 0.75); // difflib: one 3-block, no full LCS
+  chk("ratio('abc','def')", seqRatio("abc", "def"), 0.0);
+  chk("ratio('bash:grep a b','bash:grep a c')", seqRatio("bash:grep a b", "bash:grep a c"), 12 / 13);
+  chk("ratio('x'*50, 'x'*49+'y')", seqRatio("x".repeat(50), "x".repeat(49) + "y"), 0.98);
+  const k1 = cmdKey("bash", { command: "echo a | echo b" });
+  const k1ok = k1 === "bash:echo a";
+  const k2 = cmdKey("read", { path: "/x", offset: 2 });
+  const k2ok = k2 === 'read:{"offset": 2, "path": "/x"}';
+  const k3 = cmdKey("edit", { edits: [{ newText: "y", oldText: "x" }], path: "/y" });
+  const k3ok = k3 === 'edit:{"edits": [{"newText": "y", "oldText": "x"}], "path": "/y"}';
+  for (const [label, ok] of [
+    ["cmdKey(bash)", k1ok],
+    ["cmdKey(read)", k2ok],
+    ["cmdKey(edit)", k3ok],
+  ] as Array<[string, boolean]>) {
+    if (!ok) bad++;
+    console.log(`${ok ? "ok" : "FAIL"} ${label}`);
+  }
+  console.log(bad === 0 ? "SELFTEST: PASS" : `SELFTEST: ${bad} FAILURES`);
+  return bad === 0 ? 0 : 1;
+}
+
+// ---------- CLI ----------
+
+import * as fs from "node:fs";
+import { resolve as resolvePath } from "node:path";
+import { fileURLToPath } from "node:url";
+
+let IS_MAIN = false;
+try {
+  IS_MAIN =
+    process.argv[1] !== undefined &&
+    process.argv[1] !== "" &&
+    fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(resolvePath(process.argv[1]));
+} catch {
+  IS_MAIN = false;
+}
+
+if (IS_MAIN) {
+  const arg = process.argv[2];
+  if (arg === "--selftest") {
+    process.exit(selfTest());
+  } else if (arg) {
+    const lines = fs.readFileSync(arg, "utf8").split("\n");
+    const r = evaluate(lines);
+    console.log(JSON.stringify(r, null, 2));
+  } else {
+    console.error("usage: node detector.ts <session.jsonl> | --selftest");
+    process.exit(2);
+  }
+}
