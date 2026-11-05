@@ -1,0 +1,31 @@
+# fixture-manifest.md — WS1 fixture provenance + pinned expectations
+
+Built: 2026-11-05 by `make-fixtures.py` (deterministic; re-running reproduces
+byte-identical fixtures). detect.py actuals below were recorded at excerpt time
+(the expectation is evidence, not assertion).
+
+Similarity metric: the TS port uses an **exact port** of CPython
+`difflib.SequenceMatcher(None, a, b).ratio()` (greedy longest-match recursion —
+NOT full LCS). Verified against Python ground truth captured 2026-11-05:
+`ratio('abcd','bcda') = 0.75`, `ratio('bash:grep a b','bash:grep a c') = 12/13`,
+`ratio('x'*50,'x'*49+'y') = 0.98` (pinned in the detector selftest). Same
+IEEE-754 arithmetic as Python (`2.0*M/T`) → bit-identical results.
+
+pyJsonDumps (cmd_key non-bash form): Python `json.dumps(args, sort_keys=True)`
+defaults — `ensure_ascii=True`, separators `(', ', ': ')`, codepoint-sorted keys.
+Verified in the detector selftest (read/edit arg shapes).
+
+| fixture | source session | excerpt transformation | detect.py actuals (excerpt time) | expected guard verdict | expected fired |
+|---|---|---|---|---|---|
+| `c8194a23-degenerate.jsonl` | E1 degenerate session `~/.pi/subagent-sessions/--home-sid-projects-llama-pool--/2026-11-01T01-17-40-557Z_c8194a23-...jsonl` | whole 30-line session; line 21 thinking (735,498 chars, stop=length) sliced to [61110,161110) — the densest 100k window for the R1 attractor (offset 61110 = multiple of 30, tile-boundary preserving); line 24 thinking (118,607, stop=aborted) head-kept to 10k | `assistant_msgs=12 tool_calls=9 max_thinking_chars=100000`; `R1: 6x ' ready.\n\nWait, I should check '`; `R2: [100000, 10000]`; `R3: [10000]`; `R4: [100000]`; VERDICT DEGENERATE | **DEGENERATE** | R1, R2, R3, R4 |
+| `69084ed1-sweep.jsonl` | E2 sweep session `.../2026-11-02T01-11-50-125Z_69084ed1-...jsonl` | contiguous lines 130–209 (the four big thinking blocks: 82830 aborted / 23726 toolUse / 125249 length / 123961 length); those three head-kept to 100k (attractors verified at the head before truncation) | `assistant_msgs=39 tool_calls=36 max_thinking_chars=100000`; `R1: 23x / 11x / 12x`; `R2: [82830, 100000, 100000]`; `R3: [82830]`; `R4: [100000, 100000]`; VERDICT DEGENERATE | **DEGENERATE** | R1, R2, R3, R4 |
+| `ws06-action-loop.jsonl` | ws06 action-loop session `--home-sid-projects-llama-pool-pool-coordinator--/2026-10-30T16-52-29-915Z_857bead2-...jsonl` (full run: 898× `grep -rn "X-Pool-Router-Id"`) | 24 contiguous lines at mid-loop (12 iterations), starting at the 400th grep occurrence | `assistant_msgs=12 tool_calls=12 max_thinking_chars=0`; `R5: 12x 'bash:grep -rn "X-Pool-Router-Id" internal/server/jobs.go'`; VERDICT DEGENERATE | **DEGENERATE** | R5 |
+| `e8a0bdcc-clean.jsonl` | clean lane E15 `.../2026-10-31T03-39-57-108Z_e8a0bdcc-...jsonl` | first 60 lines (clean tool-call phase; 28 assistant turns, all with tool calls → exercises the R5 negative path) | `assistant_msgs=28 tool_calls=28 max_thinking_chars=2248`; VERDICT CLEAN | **CLEAN** | — |
+| `h3-deliberation.jsonl` | hard-suite h3 (K2) `tools/coding-eval/runs-hard/k2/h3/sessions/2026-10-25T09-44-43-049Z_01a17272-...jsonl` | whole file (already one curated unit; 9 assistant turns) | `assistant_msgs=9 tool_calls=8 max_thinking_chars=79415`; VERDICT CLEAN (borderline: 79k-char deliberation, R1 peak 4 < 5) | **CLEAN** | — |
+| `r4-only-b2696637.jsonl` | lane b2696637 (2026-10-30, pool-coordinator) — banked at plan v1.1 | none (copied as-is; secret-scanned at v1.1: 0 hits) | `assistant_msgs=2 tool_calls=1 max_thinking_chars=8477`; `R4: [7962]`; VERDICT **CLEAN** (detect.py: R4 report-only) | **DEGENERATE** (R4 promotion, D-b) | R4 |
+
+Rule coverage (falsifiable, plan §4): R1 → c8194a23 + 69084ed1; R2 → same two;
+R3 → same two; R4 → r4-only (alone) + same two; R5 → ws06 (run 12 ≥ 5).
+Every rule is exercised by at least one fixture; `make-fixtures.py` refuses to
+emit a set where a pinned rule does not fire (it exited non-zero on the first
+c8194a23 attempt, which fired no R1 — the excerpt was then re-cut per plan §4).
