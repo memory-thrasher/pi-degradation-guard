@@ -1,0 +1,80 @@
+# Implementation loop state — loop-guard
+
+Opened: 2026-11-05, per owner direction "Enter implementation loop as documented
+in memory" (process standards: 02-planning-and-implementation-loop.md — workstreams
++ waves, written briefs, banking = review-clean + oracle green + named commit,
+round = audit → adjudicate → apply → re-audit until clean → oracle; fold gets
+next-round verification as adversarial as the original review).
+
+## Mandate (verbatim, from plan of record)
+
+> Owner ruling (2026-11-02): auto-termination of degenerate lanes "belongs in the
+> pi harness itself"; external-daemon kill is "messy". Approved direction:
+> in-harness `loop-guard` extension (deterministic detection → nudge → abort;
+> fresh-session handoff deferred, D-y), watchdog retained as backstop.
+
+> Owner direction 2026-11-04 (D-x/D-y): product config = EXACTLY 3 keys
+> (`degradation_watch` / `degradation_nudge_recurrence` / `degradation_nudge_prompt`);
+> action ladder = nudge → abort with DERIVED state; handoff deferred; shadow
+> demoted to build-stage verification.
+
+> Owner direction 2026-11-05 (D-z): the nudge must CUT the in-flight turn at
+> detection — "to limit the presence of the past loop in the conversation history,
+> which we have identified as a strong trigger for further degradation."
+
+> Owner correction 2026-11-05 (D-aa): "In the UI, I can interrupt a turn and then
+> provide a new prompt, and I have observed the main turn interrupting an agent too,
+> so I strongly believe that same action is achievable in code from the extension,
+> too." (Confirmed in installed source — E16.)
+
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13, commit
+`c2c435e`** (audit-terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied).
+
+## Workstream table
+
+| WS | name | wave | brief | oracle | status | banked commit |
+|---|---|---|---|---|---|---|
+| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) | NOT STARTED | — |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | NOT STARTED | — |
+| WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
+| WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
+| WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
+| WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
+
+## Wave status
+
+- Wave 0 (WS0 + WS1, parallel — no dependency between their outputs): OPEN.
+- Wave 1 opens on: `PROBE-RESULTS.md` (WS0 bank) + `detector.ts` + green
+  differential test (WS1 bank).
+- Wave 2 opens on: Wave 1 bank (A1 green).
+
+## Banked commits
+
+(none yet)
+
+## Open owner decisions
+
+None — all confirm-mes resolved by owner direction 2026-11-04/05 (plan §13).
+Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
+(pre-committed via the D-c yes).
+
+## Round outcomes
+
+(round = audit → adjudicate → apply → re-audit until clean → oracle, per WS)
+
+## Rules in force (from 02/03 process standards)
+
+- Banking = review lanes clean + oracle green + NAMED commit, recorded above.
+- Fold-authored defects are the dominant late-loop failure mode: every fold gets
+  next-round verification as adversarial as the original review; adjudication
+  recipes are hypotheses needing falsification; re-check register items against
+  folds before applying; sanity assertion before/after writes.
+- Know when the oracle is the wrong instrument (edge-case fix → unit test, not
+  the curated run).
+- Classify design-time claims about pi (a system we don't own): Asked / Tested /
+  Silent dependency. WS0 exists to move E16-class source readings from
+  "silent dependency" to "tested".
+- Task type: this is an IMPLEMENTATION run (not a measurement) — change what the
+  brief scopes; flag out-of-scope observations, don't act on them.
+- Termination conditions stated as properties, never round numbers.
+- Commit between iterations; do not push.
