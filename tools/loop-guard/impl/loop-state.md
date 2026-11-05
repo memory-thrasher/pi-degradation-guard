@@ -57,12 +57,12 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
     + selftest)`.
   - **NEXT:** re-review round (both WS0 and WS1 — the applied folds get
     next-round verification as adversarial as the original review; WS0 round
-    1 was R4 clean + R6 pending, now running), then adjudicate, then bank. adjudicate both review rounds (findings are testimony;
-    consequential claims re-verified), apply as v1.13.x folds + brief updates,
-    re-run if high-or-above. Bank WS0/WS1 only after a clean (or adjudicated)
-    round: review lanes ok + oracle green + named commit recorded here. Then
-    Wave 0 closes → WS2/WS3 per plan; the nudge send point is `agent_settled`
-    (E17/D-ac), not turn_end (dropped — negative control banked).
+    1 was R4 clean + R6 pending, now running). Findings are testimony;
+    consequential claims re-verified before applying. Bank WS0/WS1 only after
+    a clean (or adjudicated) round: review lanes ok + oracle green + named
+    commit recorded here. Then Wave 0 closes → WS2/WS3 per plan; the nudge
+    send point is `agent_settled` (E17/D-ac), not turn_end (dropped —
+    negative control banked).
 - Wave 1 opens on: `PROBE-RESULTS.md` (WS0 bank) + `detector.ts` + green
   differential test (WS1 bank).
 - Wave 2 opens on: Wave 1 bank (A1 green).
