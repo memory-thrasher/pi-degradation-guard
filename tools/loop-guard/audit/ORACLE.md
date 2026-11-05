@@ -153,3 +153,13 @@ shadow (A1) → owner gates.
   `a7d04c0` (v1.3) → `c143090` (v1.4) → `b134c02` (v1.5) → `318d263`
   (v1.6) → `351cd00` (v1.7) → `c3f555f` (v1.8) → `34ece5e` (v1.9) →
   `37c63b8` (v1.10, final)
+
+## Postscript (2026-11-04, post-audit)
+
+The audit's termination is unaffected by, and independent of, the owner's
+post-audit direction that reshaped the action layer (v1.11, D-x/D-y):
+3-key `degradation_*` config, derived-state nudge → abort ladder (the owner's
+proven manual recovery prompt mechanized), handoff deferred, shadow demoted
+to build-stage verification. The audit had already terminated on the v1.10
+plan text; v1.11 is a product-evolution fold, recorded in §12, not a new
+audit round.
