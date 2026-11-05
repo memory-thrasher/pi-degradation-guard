@@ -16,9 +16,9 @@
 
 PROJ=/home/sid/projects/pi
 AUDIT=/home/sid/.local/share/agent-tools/audit-run
-RD=/home/sid/.local/share/agent-audit/pi/impl-ws0-r1
+RD=/home/sid/.local/share/agent-audit/pi/round-impl-ws0-r1
 CFG=/home/sid/projects/pi/tools/loop-guard/audit/pi-cfg
-WS1_RD=/home/sid/.local/share/agent-audit/pi/impl-ws1-r1
+WS1_RD=/home/sid/.local/share/agent-audit/pi/round-impl-ws1-r1
 BASE=23f394c
 HEAD=cf2a91b
 Q4=llama.cpp/Qwen3.8-27B-Q4_K_M
