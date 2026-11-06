@@ -240,3 +240,46 @@ proven live to start a fresh turn. Everything else in the D-z design
 (cut mid-stream, prose at the reset point, derived state, window semantics)
 is unchanged. The plan's WS0(c2) wording "abort-then-send" now reads:
 abort (mid-stream) → settle → send (from agent_settled) → fresh turn.
+
+## Oracle hardening (D-ag, review round 2, 2026-11-06)
+
+Both round-2 R6 lanes (WS0 scope and WS1 scope, independent) converged on
+the same gate weaknesses; all applied:
+
+- **Environment independence (F-1 / F-R6-1)**: the oracle used bash process
+  substitution (`<(…)`), which requires `/dev/fd` — absent in the review-lane
+  sandbox, where it REDD the oracle on the pristine tree (reproduced).
+  Replaced with captured-variable form. The oracle must run green in ANY
+  POSIX-ish environment.
+- **Vacuous (d) assertion (F-2)**: `(d) queued send never delivered` grepped
+  a state line the probe never writes — it could never fail. The real
+  evidence is in the SESSION file: `QUEUED-DELIVERED` (model delivery
+  marker) and `PROBE-QUEUED-FOLLOWUP` (the queued user line) must both be
+  absent. Verified 0/0 in both banked positive sessions; now asserted.
+- **Unimplemented (a2) comment (F-3 / F-R6-3)**: "later assistant lines must
+  not also be aborted" was comment-only. Now counted: exactly ONE aborted
+  assistant line required.
+- **Missing negative invariants (F-R6-3)**: the oracle asserted the positive
+  chain but not its load-bearing negations — a swapped-in watchdog-fired or
+  CAUTION-diverged run would have stayed GREEN. Now asserted: no
+  `WATCHDOG-FIRED`, no `CAUTION-`, clean shutdown label
+  `agent_settled-post-boundary`.
+- **Deterministic state-machine selftest (F-R6-2)**: `probe-selftest.mts`
+  drives both probe extensions with a fake `pi` (faked timers, no model, no
+  tmux, <2 s): NEG-CONFIRMED, NEG-REFUTED (the report-don't-refold branch),
+  and the full POS chain (queued send → cut → NO send from turn_end →
+  agent_settled nudge → fresh turn → first-token wall → compliant tool-call
+  turn → boundary abort → exactly-1 post-boundary error turn → clean
+  shutdown label, no HINGE-FAILED/CAUTION/watchdog). Both run-5 root causes
+  are mutation-proven against it: the 3-arg `appendFileSync` form and the
+  missing `phase = "await-aborted"` transition each FAIL the selftest;
+  restore → GREEN. Wired into `check-probe-artifacts.sh` as a gate check.
+- **Oracle fail-capability (seam note, both lanes)**: the oracle now
+  asserts its own ability to go red — a mutated copy of the positive run
+  (nudge `which` → `MUTATED`) must make it exit non-zero.
+- **F-4 (plan)**: the dual-signal predicate's path form pinned to the
+  resolved ABSOLUTE form (matching `probe/e-lane/env-dump.txt`); WS3 ships a
+  2-vector predicate selftest (env-only / absolute-path-only / neither).
+
+Oracle after fold: `PROBE-ARTIFACTS: GREEN` in the no-`/dev/fd` environment
+(all banked-run assertions + the 5 new check groups).

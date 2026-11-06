@@ -27,16 +27,18 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.2, commit
-`cf2a91b`** (audit-terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied;
-WS0 probe evidence E17 + D-ac folded as v1.13.2).
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.6** (audit-
+terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
+E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae applied;
+implementation review round 2 — BOTH workstreams' second-family gates SATISFIED —
+folded as D-ag, plan v1.13.6).
 
 ## Workstream table
 
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
-| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review round 1 findings adjudicated + applied (D-ae: negative control regenerated in-tree, executable oracle, fail-capable runner, dual-signal predicate, A2.7 scripted test), re-review pending | — |
-| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af), re-review r3 pending | — |
+| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | — |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | — |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
@@ -207,6 +209,53 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   commit the fold BEFORE mutation-testing it.
 - **NEXT**: re-review round 3 (WS1, 23f394c..D-af commit) + WS0 round 2
   (23f394c..2dd85ea — running as ws0-review-r2b).
+
+### WS1 review round 3 (2026-11-06) — re-review of the D-af fold
+- **R4 (Gemma): CLEAN, count=0** ("NO FINDINGS") — the D-af fold passed
+  re-review with zero findings.
+- **R6 (Qwen): ok, 4 findings, all med, all genuine, all applied (→ D-ag)**:
+  - F-1: oracle process substitution → `/dev/fd` dependency REDD it in the
+    review-lane sandbox (reproduced on the pristine tree) → captured-variable
+    form.
+  - F-2: `(d) queued send never delivered` grepped a state line the probe
+    never writes (vacuous) → real assertion moved to the SESSION file
+    (no `QUEUED-DELIVERED`, no `PROBE-QUEUED-FOLLOWUP`; verified 0/0 in both
+    banked sessions).
+  - F-3: (a2) "later assistant lines must not also be aborted" was
+    comment-only → now counted, `== 1` required.
+  - F-4: predicate path form — plan said tilde form, evidence is absolute →
+    plan pins the resolved absolute form + WS3 2-vector predicate selftest.
+- **Second-family gate: SATISFIED (R4 ok + R6 ok).**
+
+### WS0 review round 2 — R6 re-run (2026-11-06)
+- The R6 (Qwen) lane was first infra-blocked by the 60 s probe false
+  positive (root cause: main session shares the `--parallel 1` Q4 slot;
+  probe queued behind main-session generation — NOT a router unloader). The
+  re-run completed: **ok, 3 findings, all med, all applied (→ D-ag)**:
+  - F-R6-1: the /dev/fd oracle red (converged with WS1 F-1 independently).
+  - F-R6-2: run-5 root-cause fixes were comment-only → `probe-selftest.mts`
+    (deterministic fake-`pi` driver; NEG-CONFIRMED + NEG-REFUTED + full POS
+    chain; both run-5 mutations proven to fail it; wired into the oracle gate).
+  - F-R6-3: oracle lacked the load-bearing negative invariants → no-
+    WATCHDOG-FIRED / no-CAUTION / clean-shutdown-label assertions added.
+- Note: the lane ran under the sed-mixed runner (round name impl-ws0-r2,
+  HEAD b8800fc) — validated as the correct re-review because the WS0 scope is
+  byte-identical between 2dd85ea and b8800fc (git diff empty). It reviewed
+  pre-f323d68 probe-events.ts (the F2 wording fix postdates the reviewed
+  HEAD; the lane did not re-flag it).
+- Seam note applied: the oracle's own fail-capability is asserted in-tree
+  (mutated positive-run copy must make the oracle exit non-zero).
+- **Second-family gate: SATISFIED (R4 ok + R6 ok).**
+
+### D-ag fold (2026-11-06, in progress)
+- Applies ALL round-2 findings from both workstreams (8 total: 4 WS1 + 3 WS0
+  + 1 shared F-1 counted once): oracle env-independence, (d) session-file
+  assertion, (a2) aborted-count, negative invariants, deterministic
+  selftest, oracle fail-capability, plan predicate path form + WS3 selftest.
+- Plan → **v1.13.6**.
+- **NEXT**: secret-scan + commit D-ag; then BANK WS0 + WS1 (review lanes ok,
+  oracles green, named commits recorded) → Wave 0 closed → WS2 (wiring,
+  report-only A1).
 
 ### WS0 review round 2 (2026-11-05) — re-review of the D-ae fold
 - R4 (Gemma): **2 findings — adjudicated: 1 REJECTED, 1 applied as wording fix** (no behavior change):

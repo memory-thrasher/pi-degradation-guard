@@ -38,38 +38,51 @@ sys.exit(0 if n is not None and n >= 100 else 1)
 PYEOF
 chk "(a) msgUpdateCount >= 100 (real thinking-delta stream; run-4: 619)" $chk
 
-# (a2) aborted partial: assistant stopReason=aborted, zeroed usage, truncated thinking
+# (a2) aborted partial: EXACTLY ONE assistant stopReason=aborted (run-4: only
+# the cut turn — a second aborted assistant line means a diverged run),
+# zeroed usage, truncated thinking
 python3 - "$SESS" <<'PYEOF' && chk=0 || chk=1
 import json, sys
 ok = False
+aborted = 0
 for line in open(sys.argv[1]):
     try: d = json.loads(line)
     except Exception: continue
     m = d.get("message", {})
     if d.get("type") == "message" and m.get("role") == "assistant" and m.get("stopReason") == "aborted":
+        aborted += 1
         u = m.get("usage", {})
         c = m.get("content", [])
         th = sum(len(x.get("thinking", "")) for x in c if isinstance(x, dict) and x.get("type") == "thinking")
         ok = (u.get("input") == 0 and u.get("output") == 0 and u.get("totalTokens") == 0
               and th > 0 and th < 5000 and all(x.get("type") == "thinking" for x in c if isinstance(x, dict)))
-    # later assistant lines must not also be aborted (run-4: only the cut turn)
-sys.exit(0 if ok else 1)
+sys.exit(0 if ok and aborted == 1 else 1)
 PYEOF
-chk "(a2) aborted partial shape (zeroed usage, truncated thinking)" $chk
+chk "(a2) exactly 1 aborted assistant, zeroed usage, truncated thinking" $chk
 
 # (c) exactly ONE post-boundary turn_end: outcome=error, stopReason=error, empty content
 n_pb=$(grep -c '"state":"POST-BOUNDARY-TURN_END"' "$S")
 [ "$n_pb" = "1" ]; chk "(c) exactly 1 POST-BOUNDARY-TURN_END (got $n_pb)" $?
+# D-ag F-R6-1: no bash process substitution (/dev/fd absent in some
+# environments — e.g. this audit sandbox; the oracle must not need it)
+pb=$(grep 'POST-BOUNDARY-TURN_END' "$S")
 grep -q '"state":"POST-BOUNDARY-TURN_END".*"outcome":"error","stopReason":"error"' "$S" \
-  || grep -q '"outcome":"error","stopReason":"error"' <(grep 'POST-BOUNDARY-TURN_END' "$S"); chk "(c) post-boundary outcome=error stopReason=error" $?
-grep -q '"blocks":\[\]' <(grep 'POST-BOUNDARY-TURN_END' "$S"); chk "(c) post-boundary content EMPTY" $?
+  || printf '%s' "$pb" | grep -q '"outcome":"error","stopReason":"error"'; chk "(c) post-boundary outcome=error stopReason=error" $?
+printf '%s' "$pb" | grep -q '"blocks":\[\]'; chk "(c) post-boundary content EMPTY" $?
 grep -q '"postBoundaryTurnEnds":1' "$S"; chk "(c) SHUTDOWN postBoundaryTurnEnds=1" $?
 
 # (c2) the hinge: send from agent_settled + fresh turn + first token ~608 ms
 grep -q '"which":"A-agent-settled-handler"' "$S"; chk "(c2) nudge sent from agent_settled handler" $?
 grep -q '"state":"NUDGE-RESPONSE-TURN-STARTED"' "$S"; chk "(c2) fresh turn after the send (same session)" $?
+ft=$(grep 'NUDGE-RESPONSE-FIRST-TOKEN' "$S")
 grep -q '"state":"NUDGE-RESPONSE-FIRST-TOKEN","nudgeWhich":"A-agent-settled-handler","wallSinceNudgeSentMs"' "$S" \
-  || grep -q '"wallSinceNudgeSentMs"' <(grep 'NUDGE-RESPONSE-FIRST-TOKEN' "$S"); chk "(c2) first-token wall recorded" $?
+  || printf '%s' "$ft" | grep -q '"wallSinceNudgeSentMs"'; chk "(c2) first-token wall recorded" $?
+# D-ag F-R6-3: load-bearing NEGATIVE invariants of the banked positive run —
+# a swapped-in watchdog-fired or CAUTION-diverged run must not stay GREEN
+! grep -q '"state":"WATCHDOG-FIRED"' "$S"; chk "(pos) no WATCHDOG-FIRED" $?
+! grep -q '"state":"CAUTION-"' "$S"; chk "(pos) no CAUTION divergence" $?
+grep -q '"state":"SHUTDOWN","label":"agent_settled-post-boundary"' "$S" \
+  || grep 'SHUTDOWN' "$S" | grep -q '"label":"agent_settled-post-boundary"'; chk "(pos) clean shutdown label" $?
 python3 - "$S" <<'PYEOF' && chk=0 || chk=1
 import json, sys
 w = None
@@ -84,7 +97,14 @@ chk "(c2) first token between 100–5000 ms after the send (run-4: 608)" $chk
 
 # (d) nudge lands as a plain user message with the exact prose; queued send never delivered
 grep -q '"state":"QUEUED-SEND-OK"' "$S"; chk "(d) the active-run followUp send was queued" $?
-! grep -q '"state":"QUEUED-DELIVERED"' "$S"; chk "(d) queued send never delivered (dropped with the aborted run)" $?
+# D-ag F-2: the real (d) evidence lives in the SESSION file, not the state
+# log (the probe has no code path that writes a QUEUED-DELIVERED state line
+# — the old grep was vacuous and could never fail). The queued followUp user
+# message (PROBE-QUEUED-FOLLOWUP) and the model's delivery marker
+# (QUEUED-DELIVERED) must both be ABSENT: the send queued onto the active run
+# was discarded with the aborted run, and the model never saw it.
+! grep -q 'QUEUED-DELIVERED' "$SESS"; chk "(d) session file has NO QUEUED-DELIVERED (queued send never delivered)" $?
+! grep -q 'PROBE-QUEUED-FOLLOWUP' "$SESS"; chk "(d) session file has NO PROBE-QUEUED-FOLLOWUP (the send left no user-line trace)" $?
 python3 - "$SESS" <<'PYEOF' && chk=0 || chk=1
 import json, sys
 found = False
@@ -166,6 +186,32 @@ PYEOF
   fi
 else
   echo "WARN no negative-control run in the tree yet (run-probe-negative.sh)"
+fi
+
+# D-ag F-R6-2: deterministic probe state-machine selftest (no model, no tmux)
+# — guards the two run-5 root-cause fixes that were comment-only at the time
+if command -v node >/dev/null 2>&1; then
+  if (cd "$HERE" && node probe-selftest.mts >/dev/null 2>&1); then
+    chk "probe-selftest.mts (deterministic state-machine driver)" 0
+  else
+    chk "probe-selftest.mts (deterministic state-machine driver)" 1
+  fi
+else
+  echo "skip  probe-selftest.mts (node not available)"
+fi
+
+# D-ag: oracle fail-capability — a mutated copy of the positive run must
+# make THIS oracle exit non-zero (the gate is only as strong as its ability
+# to go red; seam note from both round-2 R6 lanes)
+MUTDIR=$(mktemp -d) 2>/dev/null || MUTDIR=""
+if [ -n "$MUTDIR" ] && cp -r "$POS" "$MUTDIR/mut" 2>/dev/null; then
+  sed -i 's/A-agent-settled-handler/MUTATED/g' "$MUTDIR/mut/state.jsonl" 2>/dev/null
+  if bash "$HERE/check-probe-artifacts.sh" "$MUTDIR/mut" "$NEG" >/dev/null 2>&1; then
+    chk "oracle fail-capability (mutated positive run must FAIL the oracle)" 1
+  else
+    chk "oracle fail-capability (mutated positive run must FAIL the oracle)" 0
+  fi
+  rm -rf "$MUTDIR" 2>/dev/null || true
 fi
 
 echo
