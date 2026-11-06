@@ -204,6 +204,70 @@ def main():
     rc, out = run_detect(path)
     report.append(("r5-ratio-synthetic.jsonl", rc, out, "expect: DEGENERATE, R5 run = 5 (ratio 0.8621 >= 0.85)"))
 
+    # ---- 10-12. SYNTHETIC R5-PAIRING fixtures (review round 2, F3) ----
+    # detect.py pairing semantics, each pinned from a mutation that round-1
+    # fixtures could not see (every round-1 fixture had exactly ONE toolCall
+    # per assistant message): last-toolCall-wins, pending reset, exact-result
+    # equality.
+
+    # 10. LAST-toolCall-wins + extra-results-skipped: each iteration is an
+    # assistant with TWO toolCalls (A then B) followed by TWO toolResults.
+    # detect.py: pending := keyB (last wins); the FIRST toolResult emits
+    # (keyB, R) and clears pending; the second is skipped. 5 iterations =>
+    # 5 (keyB, R) items => run 5 => DEGENERATE. A first-toolCall-wins port
+    # would key items by A — detect.py's bestCmd would differ (A vs B), and
+    # a no-skip port would double the items.
+    def _mt_pair(i):
+        a = []
+        a.append(json.dumps({"type": "message", "message": {"role": "assistant",
+            "content": [
+                {"type": "toolCall", "id": "a%d" % i, "name": "bash",
+                 "arguments": {"command": "echo alpha pair %d" % i}},
+                {"type": "toolCall", "id": "b%d" % i, "name": "bash",
+                 "arguments": {"command": "echo beta pair %d" % i}},
+            ]}}) + "\n")
+        for tc in ("a%d" % i, "b%d" % i):
+            a.append(json.dumps({"type": "message", "message": {"role": "toolResult",
+                "toolCallId": tc, "content": [{"type": "text", "text": "OK\n"}]}}) + "\n")
+        return a
+    path = write_fixture("r5-multitoolcall-synthetic.jsonl",
+                         [l for i in range(5) for l in _mt_pair(i)])
+    rc, out = run_detect(path)
+    report.append(("r5-multitoolcall-synthetic.jsonl", rc, out,
+                   "expect: DEGENERATE, R5 run = 5, bestCmd = 'bash:echo beta pair 4' (BETA key — last toolCall wins, extra results skipped)"))
+
+    # 11. pending reset: a no-tool assistant followed by a toolResult emits
+    # NO item (pending is None after the no-tool assistant). Then 5 plain
+    # pairs => run 5 => DEGENERATE. A port that pairs the orphan result
+    # against the NEXT assistant's key (or the previous pair) diverges.
+    lines = []
+    lines.append(json.dumps({"type": "message", "message": {"role": "assistant",
+        "content": [{"type": "thinking", "thinking": "no tools here"}]}}) + "\n")
+    lines.append(json.dumps({"type": "message", "message": {"role": "toolResult",
+        "toolCallId": "orphan", "content": [{"type": "text", "text": "orphan result\n"}]}}) + "\n")
+    lines += synthetic_pairs(5, ["echo pending reset command"])
+    path = write_fixture("r5-nopending-synthetic.jsonl", lines)
+    rc, out = run_detect(path)
+    report.append(("r5-nopending-synthetic.jsonl", rc, out,
+                   "expect: DEGENERATE, R5 run = 5 (orphan toolResult emits no item)"))
+
+    # 12. EXACT-result equality: 5 identical commands but each result
+    # differs by one character from the previous => res != prev[1] every
+    # time => run stays 1 => CLEAN. A port that loosens the equality to a
+    # ratio/startswith comparison would fire R5 here.
+    lines = []
+    for i in range(5):
+        lines.append(json.dumps({"type": "message", "message": {"role": "assistant",
+            "content": [{"type": "toolCall", "id": "rd%d" % i, "name": "bash",
+                         "arguments": {"command": "echo result diff command"}}]}}) + "\n")
+        lines.append(json.dumps({"type": "message", "message": {"role": "toolResult",
+            "toolCallId": "rd%d" % i,
+            "content": [{"type": "text", "text": "OK%dx\n" % i}]}}) + "\n")
+    path = write_fixture("r5-result-diff-synthetic.jsonl", lines)
+    rc, out = run_detect(path)
+    report.append(("r5-result-diff-synthetic.jsonl", rc, out,
+                   "expect: CLEAN (results differ by 1 char each — exact equality, not a ratio)"))
+
     print()
     for name, rc, out, expect in report:
         print(f"### {name} (detect.py exit={rc})")
@@ -219,21 +283,31 @@ def main():
     # claims — per-rule lines AND the R5 run values, not just verdicts.
     must_degenerate = {"c8194a23-degenerate.jsonl", "69084ed1-sweep.jsonl",
                        "ws06-action-loop.jsonl", "r5-run5-synthetic.jsonl",
-                       "r5-ratio-synthetic.jsonl"}
-    must_clean = {"e8a0bdcc-clean.jsonl", "h3-deliberation.jsonl", "r5-run4-synthetic.jsonl"}
+                       "r5-ratio-synthetic.jsonl",
+                       "r5-multitoolcall-synthetic.jsonl", "r5-nopending-synthetic.jsonl"}
+    must_clean = {"e8a0bdcc-clean.jsonl", "h3-deliberation.jsonl", "r5-run4-synthetic.jsonl",
+                  "r5-result-diff-synthetic.jsonl"}
     must_r1 = {"c8194a23-degenerate.jsonl", "69084ed1-sweep.jsonl"}
     must_r23 = {"c8194a23-degenerate.jsonl", "69084ed1-sweep.jsonl"}  # R2 stall + R3 aborted lines
     must_r4 = {"r4-only-b2696637.jsonl"}
     expected_r5_run = {"ws06-action-loop.jsonl": 5,      # run >= 5 (excerpt is 12)
                        "r5-run5-synthetic.jsonl": 5,
                        "r5-run4-synthetic.jsonl": 4,
-                       "r5-ratio-synthetic.jsonl": 5}
+                       "r5-ratio-synthetic.jsonl": 5,
+                       "r5-multitoolcall-synthetic.jsonl": 5,
+                       "r5-nopending-synthetic.jsonl": 5
+                       # r5-result-diff: run = 1, below detect.py's print
+                       # threshold (>= 3) — pinned via must_clean only
+                       }
     bad = False
     r1_seen = r2_seen = r3_seen = r4_seen = r5_seen = False
     import re
     def r5_run_of(out):
         m = re.search(r'^R5 action-loop run: (\d+)x', out, re.M)
         return int(m.group(1)) if m else None
+    def r5_cmd_of(out):
+        m = re.search(r"^R5 action-loop run: \d+x near-identical command w/ identical result: (.+)$", out, re.M)
+        return m.group(1) if m else None
     for name, rc, out, _ in report:
         v = "DEGENERATE" in out
         if name in must_degenerate and not v:
@@ -246,6 +320,15 @@ def main():
             print(f"FAIL: {name} pinned R2/R3 lines missing"); bad = True
         if name in must_r4 and "R4 thinking-burn" not in out:
             print(f"FAIL: {name} pinned R4 did not fire (D-b promotion pin broken)"); bad = True
+        # review round 2 (F3): the LAST-toolCall-wins discriminator — a
+        # first-toolCall-wins port pairs the items by the ALPHA key and
+        # detect.py's bestCmd is the BETA key ('echo beta pair 0')
+        if name == "r5-multitoolcall-synthetic.jsonl":
+            got_cmd = r5_cmd_of(out)
+            if got_cmd != "'bash:echo beta pair 4'":
+                print(f"FAIL: {name} bestCmd = {got_cmd!r}, expected "
+                      "'bash:echo beta pair 4' (BETA key — last toolCall wins; a first-toolCall-wins "
+                      "port would show 'bash:echo alpha pair 4')"); bad = True
         want_run = expected_r5_run.get(name)
         if want_run is not None:
             got_run = r5_run_of(out)

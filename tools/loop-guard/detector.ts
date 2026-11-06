@@ -480,16 +480,71 @@ function selfTest(): number {
   const k4ok = k4 === "tool:{\"x\": 1e-05}";
   const k5 = cmdKey("tool", { x: 2.0 }); // JS: 2.0 === 2 -> int form (documented residual)
   const k5ok = k5 === 'tool:{"x": 2}';
+  // ---- D-af/F4: pyStr escape paths pinned against CPython json.dumps ----
+  // (captured 2026-11-05, ensure_ascii=True — the default both sides use;
+  //  covers quote, backslash, \n, \t, control \u00XX, BMP non-ASCII, and a
+  //  surrogate pair — round-2 lane: zero vectors exercised any of these)
+  const kEsc = cmdKey("tool", { s: 'a"b\\c\nd\te☃𝕏' });
+  const kEscOk = kEsc === 'tool:{"s": "a\\"b\\\\c\\nd\\te\\u2603\\ud835\\udd4f"}';
+  const kCtrl = cmdKey("tool", { s: "a\x01b" });
+  const kCtrlOk = kCtrl === 'tool:{"s": "a\\u0001b"}';
   for (const [label, ok] of [
     ["cmdKey(bash)", k1ok],
     ["cmdKey(read)", k2ok],
     ["cmdKey(edit)", k3ok],
     ["cmdKey(float 1e-5)", k4ok],
     ["cmdKey(int-valued float -> int form)", k5ok],
+    ["cmdKey(escapes+nonASCII+surrogate)", kEscOk],
+    ["cmdKey(control char)", kCtrlOk],
   ] as Array<[string, boolean]>) {
     if (!ok) bad++;
-    console.log(`${ok ? "ok" : "FAIL"} ${label}`);
+    console.log(`${ok ? "ok" : "FAIL"} ${label}${ok ? "" : " — got: " + (label.includes("control") ? kCtrl : kEsc)}`);
   }
+
+  // ---- D-af/F2: numeric constant boundaries pinned via evaluate() ----
+  // (round 1 pinned the R5 run/ratio boundaries; these four constants were
+  //  the unpinned remainder — mutation-proven: 8000 -> 9999 left the oracle
+  //  GREEN. Both sides of each constant, plus the text<50 side conditions.)
+  const asstLine = (tlen: number, stopReason: string, textLen = 0) =>
+    JSON.stringify({
+      type: "message",
+      message: {
+        role: "assistant",
+        stopReason,
+        content: [
+          ...(tlen > 0 ? [{ type: "thinking", thinking: "x".repeat(tlen) }] : []),
+          ...(textLen > 0 ? [{ type: "text", text: "t".repeat(textLen) }] : []),
+        ],
+      },
+    });
+  const ev = (line: string) => evaluate([line]).fired;
+  const chkRule = (label: string, got: boolean, want: boolean) => {
+    const ok = got === want;
+    if (!ok) bad++;
+    console.log(`${ok ? "ok" : "FAIL"} ${label}: fired=${got} (want ${want})`);
+  };
+  // R2 stall: tlen > 8000 && !has_tool && text.length < 50
+  chkRule("r2-bound tlen=8001", ev(asstLine(8001, "stop")).R2, true);
+  chkRule("r2-bound tlen=7999", ev(asstLine(7999, "stop")).R2, false);
+  chkRule("r2-text49 tlen=8001 text=49", ev(asstLine(8001, "stop", 49)).R2, true);
+  chkRule("r2-text50 tlen=8001 text=50", ev(asstLine(8001, "stop", 50)).R2, false);
+  // R3 abort: stopReason=aborted && tlen > 4000 && !has_tool
+  chkRule("r3-bound tlen=4001", ev(asstLine(4001, "aborted")).R3, true);
+  chkRule("r3-bound tlen=4000", ev(asstLine(4000, "aborted")).R3, false);
+  // R4 burn: stopReason=length && tlen > 4000 && text.length < 50
+  chkRule("r4-bound tlen=4001", ev(asstLine(4001, "length")).R4, true);
+  chkRule("r4-bound tlen=4000", ev(asstLine(4000, "length")).R4, false);
+  chkRule("r4-text49 tlen=4001 text=49", ev(asstLine(4001, "length", 49)).R4, true);
+  chkRule("r4-text50 tlen=4001 text=50", ev(asstLine(4001, "length", 50)).R4, false);
+  // R1 gate: single block must be > 300 chars before tiling; the 30-char
+  // tiles of a period-2 pattern repeat every 60 chars (i=0,60,120,180,240
+  // identical => count 5 => fires at len 301; len 299 never tiles)
+  const pat301 = "ab".repeat(150) + "a"; // 301 chars
+  const thinkLine = (t: string) =>
+    JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "stop", content: [{ type: "thinking", thinking: t }] } });
+  chkRule("r1-gate len=301 (5 identical tiles)", ev(thinkLine(pat301)).R1, true);
+  chkRule("r1-gate len=299 (no tiling at all)", ev(thinkLine(pat301.slice(0, 299))).R1, false);
+
   console.log(bad === 0 ? "SELFTEST: PASS" : `SELFTEST: ${bad} FAILURES`);
   return bad === 0 ? 0 : 1;
 }

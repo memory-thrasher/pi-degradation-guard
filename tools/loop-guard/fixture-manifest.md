@@ -26,11 +26,16 @@ Verified in the detector selftest (read/edit arg shapes).
 | `r5-run5-synthetic.jsonl` | synthetic (deterministic, no real data; review round 1 finding 3) | 5 identical (bash call `echo hello world test command` → result `OK\n`) pairs — the R5 firing boundary | `assistant_msgs=5 tool_calls=5 max_thinking_chars=0`; `R5: 5x`; VERDICT DEGENERATE | **DEGENERATE** | R5 (run = 5) |
 | `r5-run4-synthetic.jsonl` | synthetic (deterministic, no real data) | 4 identical pairs — just below the boundary | `assistant_msgs=4 tool_calls=4 max_thinking_chars=0`; `R5: 4x` (printed, run >= 3); VERDICT CLEAN | **CLEAN** | — (run = 4, no verdict change) |
 | `r5-ratio-synthetic.jsonl` | synthetic (deterministic, no real data) | 5 near-identical pairs, alternating `…test command` / `…test com!!!!` — key ratio 0.8621 (>= 0.85 side of the threshold; the below-threshold side 0.8276 is pinned in the detector selftest) | `assistant_msgs=5 tool_calls=5 max_thinking_chars=0`; `R5: 5x`; VERDICT DEGENERATE | **DEGENERATE** | R5 (run = 5, ratio side) |
+| `r5-multitoolcall-synthetic.jsonl` | synthetic (deterministic, no real data; review round 2 F3) | 5 iterations of [assistant with TWO bash toolCalls (`echo alpha pair i`, `echo beta pair i`) + TWO toolResults] — pins LAST-toolCall-wins (pending := B key) and extra-results-skipped (second result emits no item); detect.py bestCmd = `'bash:echo beta pair 4'` (a first-toolCall-wins port would show `alpha`) | `assistant_msgs=5 tool_calls=10 max_thinking_chars=0`; `R5: 5x 'bash:echo beta pair 4'`; VERDICT DEGENERATE | **DEGENERATE** | R5 (pairing semantics: last-wins + skip) |
+| `r5-nopending-synthetic.jsonl` | synthetic (deterministic, no real data; review round 2 F3) | a no-tool assistant (thinking only) followed by an ORPHAN toolResult (emits NO item — pending cleared), then 5 identical pairs | `assistant_msgs=6 tool_calls=5 max_thinking_chars=13`; `R5: 5x`; VERDICT DEGENERATE | **DEGENERATE** | R5 (pairing semantics: pending reset) |
+| `r5-result-diff-synthetic.jsonl` | synthetic (deterministic, no real data; review round 2 F3) | 5 identical commands, each result differing by one char from the previous (`OK0x`/`OK1x`/…) — pins EXACT-result equality (`res === prev[1]`, not a ratio/startswith) | `assistant_msgs=5 tool_calls=5 max_thinking_chars=0`; VERDICT CLEAN (run = 1, below the print threshold) | **CLEAN** | — (R5 negative: exact equality) |
 
 Rule coverage (falsifiable, plan §4): R1 → c8194a23 + 69084ed1; R2 → same two;
 R3 → same two; R4 → r4-only (alone) + same two; R5 → ws06 (run 12 ≥ 5) +
 r5-run5 (run = 5, the boundary) + r5-run4 (run = 4, below) + r5-ratio
-(ratio 0.8621 side).
+(ratio 0.8621 side) + r5-multitoolcall / r5-nopending (pairing semantics:
+last-toolCall-wins, extra-results-skipped, pending reset) + r5-result-diff
+(exact-result equality, the R5 negative).
 Every rule is exercised by at least one fixture; `make-fixtures.py` refuses to
 emit a set where a pinned rule does not fire (it exited non-zero on the first
 c8194a23 attempt, which fired no R1 — the excerpt was then re-cut per plan §4).

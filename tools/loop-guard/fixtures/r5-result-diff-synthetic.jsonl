@@ -1,0 +1,10 @@
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "rd0", "name": "bash", "arguments": {"command": "echo result diff command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "rd0", "content": [{"type": "text", "text": "OK0x\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "rd1", "name": "bash", "arguments": {"command": "echo result diff command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "rd1", "content": [{"type": "text", "text": "OK1x\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "rd2", "name": "bash", "arguments": {"command": "echo result diff command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "rd2", "content": [{"type": "text", "text": "OK2x\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "rd3", "name": "bash", "arguments": {"command": "echo result diff command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "rd3", "content": [{"type": "text", "text": "OK3x\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "rd4", "name": "bash", "arguments": {"command": "echo result diff command"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "rd4", "content": [{"type": "text", "text": "OK4x\n"}]}}

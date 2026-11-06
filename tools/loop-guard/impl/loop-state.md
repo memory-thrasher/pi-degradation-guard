@@ -36,7 +36,7 @@ WS0 probe evidence E17 + D-ac folded as v1.13.2).
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review round 1 findings adjudicated + applied (D-ae: negative control regenerated in-tree, executable oracle, fail-capable runner, dual-signal predicate, A2.7 scripted test), re-review pending | — |
-| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 6 fixtures | **BUILT + ORACLE GREEN (9/9 fixtures + selftest, full parity incl. promotion)** — review round 1 findings adjudicated + applied (D-ad), re-review pending | — |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af), re-review r3 pending | — |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
@@ -158,6 +158,55 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   secret-scan 0 hits.
 - WS0 round 1 (for the record): R4 (Gemma) CLEAN (NO FINDINGS, count=0); R6
   (Qwen) pending (gated behind the WS1 round for Qwen-overlap VRAM safety).
+
+### WS1 review round 2 (2026-11-05) — re-review of the D-ad fold
+- R4 (Gemma): **CLEAN — NO FINDINGS**.
+- R6 (Qwen): **4 findings, 1 high — all genuine, all applied (D-af, 0 rejected)**;
+  each was mutation-tested by the lane (change the code, run the oracle, show
+  it stays GREEN). The class: the oracle is only as strong as the target it
+  points at and the cases it runs.
+  - **F1 HIGH (applied)**: `diff-test.sh` hardcoded
+    `DETECTOR=/home/sid/.pi/agent/extensions/loop-guard/detector.ts` — an
+    ABSOLUTE SYMLINK to the original repo — so from any worktree (i.e. every
+    audit review lane) the oracle silently tested a DIFFERENT file than the
+    one under review. Mutation-proven: R5 `>= 5` → `>= 99` in the worktree,
+    oracle still GREEN. Applied: both paths now `$HERE`-relative
+    (`$HERE/detector.ts`, `$HERE/../k2-loop-test/detect.py`) with a loud
+    preflight (`FATAL ... exit 2` if missing). Verified: the same mutation in
+    the working tree now fails the oracle 5 ways.
+  - **F2 MED (applied)**: the R1-gate/R2/R3/R4 numeric constants (300/8000/
+    4000×2/50) were one-sidedly pinned (the round-1 fixtures pinned R5 only).
+    Mutation-proven: 8000 → 9999 left the oracle GREEN. Applied: 12
+    selftest cases through the exported `evaluate()` — both sides of every
+    constant plus the text<50 side conditions. Verified: 8000 → 9999 now
+    fails the selftest 2 ways.
+  - **F3 MED (applied)**: R5 pairing semantics (last-toolCall-wins,
+    pending reset, exact-result equality) — every round-1 fixture had
+    exactly ONE toolCall per assistant message, so none was exercised;
+    first-toolCall-wins mutation invisible. Applied: 3 synthetic fixtures
+    (r5-multitoolcall — bestCmd pinned to the BETA key, so a first-wins port
+    shows `alpha`; r5-nopending — orphan toolResult emits no item;
+    r5-result-diff — 1-char-different results stay CLEAN) + the manifest
+    rows + the EXPECTED dicts + the sanity-gate bestCmd check.
+  - **F4 MED (applied)**: pyStr's escape table (quote/backslash/\n/\t/
+    control \u00XX/BMP non-ASCII/surrogate pair) had zero test vectors.
+    Applied: 2 selftest vectors pinned against CPython `json.dumps`
+    (captured live: `a"b\c\nd\te☃𝕏` → `"a\"b\\c\\nd\\te\\u2603\\ud835\\udd4f"`;
+    `a\x01b` → `"a\\u0001b"`). Verified: disabling the control-char
+    branch now fails the selftest 2 ways.
+- **ORACLE (post-fold)**: `DIFF-TEST: GREEN (12/12 fixtures + selftest)`;
+  selftest = 58 cases (44 + 14 new); fixture sanity gate green incl. the
+  bestCmd pin; secret scan 0 hits.
+- **FOLD-INCIDENT (honest record)**: while mutation-testing the fold I used
+  `git checkout -- detector.ts` as the "restore" step — which reverted the
+  file to HEAD and **wiped the uncommitted F2/F4 selftest additions**
+  (caught only because a later selftest showed 44 lines instead of 58).
+  Re-applied, and the remaining mutation tests used backup/restore
+  (`cp` to /tmp) instead of git. Lesson: `git checkout --` is a DESTROY
+  operation on uncommitted work; mutation tests restore from a copy; and
+  commit the fold BEFORE mutation-testing it.
+- **NEXT**: re-review round 3 (WS1, 23f394c..D-af commit) + WS0 round 2
+  (23f394c..2dd85ea — running as ws0-review-r2b).
 
 ### WS0 review round 1 (2026-11-05)
 - R4 (Gemma): **CLEAN — NO FINDINGS** (all 7 review items verified against

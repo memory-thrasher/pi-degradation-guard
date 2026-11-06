@@ -13,9 +13,20 @@
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FIX="$HERE/fixtures"
-DETECT=/home/sid/projects/pi/tools/k2-loop-test/detect.py
-DETECTOR=/home/sid/.pi/agent/extensions/loop-guard/detector.ts
+# D-af/F1: resolve BOTH files relative to THIS script's tree, never the
+# absolute original-repo paths. The old version pointed DETECTOR at
+# ~/.pi/agent/extensions/loop-guard/detector.ts — an absolute SYMLINK to the
+# original repo — so from any worktree (i.e. every audit review lane) the
+# oracle silently tested a different file than the one under review
+# (mutation-proven: R5 >= 5 -> >= 99 in the worktree, oracle still GREEN).
+DETECT="$HERE/../k2-loop-test/detect.py"
+DETECTOR="$HERE/detector.ts"
 MANIFEST="$HERE/fixture-manifest.md"
+
+# loud preflight (D-af/F1): a missing target is a hard failure, not a
+# silently-wrong oracle
+[ -f "$DETECTOR" ] || { echo "FATAL: detector not found at $DETECTOR"; exit 2; }
+[ -f "$DETECT" ] || { echo "FATAL: detect.py not found at $DETECT"; exit 2; }
 
 fail=0
 
@@ -47,6 +58,10 @@ EXPECTED = {
     "r5-run5-synthetic.jsonl": "DEGENERATE",  # R5 firing boundary (run = 5)
     "r5-run4-synthetic.jsonl": "CLEAN",       # below the boundary (run = 4, printed only)
     "r5-ratio-synthetic.jsonl": "DEGENERATE", # ratio 0.8621 >= 0.85 side
+    # review round 2 (F3): R5 pairing-semantics fixtures
+    "r5-multitoolcall-synthetic.jsonl": "DEGENERATE",  # last-toolCall-wins + extra-results-skipped
+    "r5-nopending-synthetic.jsonl": "DEGENERATE",      # pending reset (orphan toolResult emits no item)
+    "r5-result-diff-synthetic.jsonl": "CLEAN",         # exact-result equality (R5 negative)
 }
 try:
     ts = json.loads(ts_raw)
@@ -165,6 +180,9 @@ EXPECTED = {
     "r5-run5-synthetic.jsonl": "DEGENERATE",
     "r5-run4-synthetic.jsonl": "CLEAN",
     "r5-ratio-synthetic.jsonl": "DEGENERATE",
+    "r5-multitoolcall-synthetic.jsonl": "DEGENERATE",
+    "r5-nopending-synthetic.jsonl": "DEGENERATE",
+    "r5-result-diff-synthetic.jsonl": "CLEAN",
 }
 bad = []
 for name, exp in EXPECTED.items():

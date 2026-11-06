@@ -1,0 +1,15 @@
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "a0", "name": "bash", "arguments": {"command": "echo alpha pair 0"}}, {"type": "toolCall", "id": "b0", "name": "bash", "arguments": {"command": "echo beta pair 0"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "a0", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "b0", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "a1", "name": "bash", "arguments": {"command": "echo alpha pair 1"}}, {"type": "toolCall", "id": "b1", "name": "bash", "arguments": {"command": "echo beta pair 1"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "a1", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "b1", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "a2", "name": "bash", "arguments": {"command": "echo alpha pair 2"}}, {"type": "toolCall", "id": "b2", "name": "bash", "arguments": {"command": "echo beta pair 2"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "a2", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "b2", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "a3", "name": "bash", "arguments": {"command": "echo alpha pair 3"}}, {"type": "toolCall", "id": "b3", "name": "bash", "arguments": {"command": "echo beta pair 3"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "a3", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "b3", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "a4", "name": "bash", "arguments": {"command": "echo alpha pair 4"}}, {"type": "toolCall", "id": "b4", "name": "bash", "arguments": {"command": "echo beta pair 4"}}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "a4", "content": [{"type": "text", "text": "OK\n"}]}}
+{"type": "message", "message": {"role": "toolResult", "toolCallId": "b4", "content": [{"type": "text", "text": "OK\n"}]}}
