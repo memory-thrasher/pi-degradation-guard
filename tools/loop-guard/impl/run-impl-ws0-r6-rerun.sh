@@ -24,7 +24,7 @@ CFG=/home/sid/projects/pi/tools/loop-guard/audit/pi-cfg
 log() { echo "[ws0-r6-rerun] $*"; }
 
 probe() { # $1 = model id (no provider)
-  timeout 60 env -u no_proxy -u NO_PROXY NODE_OPTIONS=--use-env-proxy node -e "
+  timeout 300 env -u no_proxy -u NO_PROXY NODE_OPTIONS=--use-env-proxy node -e "
 fetch('http://127.0.0.1:8000/v1/chat/completions', {
   method: 'POST', headers: {'content-type': 'application/json'},
   body: JSON.stringify({model: '$1', messages: [{role:'user', content:'Reply OK'}], max_tokens: 3, stream: false})

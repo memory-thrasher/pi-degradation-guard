@@ -231,11 +231,27 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
     NO-TURN-AFTER-SETTLED-SEND log lines + HINGE-FAILED shutdown — still
     fires. The "delayed fallback" comment overstated; comment corrected in
     probe-events.ts (both at the ladder description and at the guard).
-- **R6 (Qwen): INFRA-BLOCKED** (model unreachable after 4 probe attempts —
-  the known transient router unload; probe now shows Qwen UP). Re-run
-  pending (runner: impl/run-impl-ws0-r6-rerun.sh, gated behind WS1 r3 for
-  Qwen-overlap; writes into round impl-ws0-r2 in place).
-- **Second-family gate**: currently R4=ok (adjudicated), R6=pending re-run.
+- **R6 (Qwen): INFRA-BLOCKED — ROOT-CAUSED (2026-11-06, NOT a router
+  unloader)**: the Q4 worker is `--parallel 1` (single slot) and THIS MAIN
+  SESSION RUNS ON THE SAME Qwen3.8-27B-Q4_K_M (verified: last assistant msg
+  model in the session file). While the main session generates, a 60 s
+  probe's tiny request queues behind the in-flight generation and times
+  out → false "model unreachable" ×4. Evidence: (a) router log has ZERO
+  error lines for Q4 across the whole window; (b) Q4 worker pid 3302332
+  continuous since 06:07 UTC through both "blocked" windows; (c) a live
+  probe during the running lane's activity succeeded with wall=15,352 ms
+  (queued); (d) the "blocked" windows coincide exactly with main-session
+  generation. FIX: probe timeout 60 s → 300 s in all impl runners (a
+  probe may legally queue behind a live lane or the main session).
+  Re-run: the WS1-r6-rerun launch had a sed bug (wrong `--round`), but the
+  running lane is VALID for WS0 r2 R6 — verified: WS0-scope files are
+  byte-identical between 2dd85ea and b8800fc (git diff empty), so the lane
+  (round impl-ws0-r2, scope=WS0 files) IS the needed re-review; note it
+  reviews pre-f323d68 probe-events.ts (the F2 wording fix postdates the
+  reviewed HEAD — if it re-flags, adjudication = "fixed at f323d68").
+- **Second-family gate**: WS0 r2: R4=ok (adjudicated), R6=LIVE NOW (this
+  lane). WS1 r3: R4=ok CLEAN, R6=pending (fixed runner ready).
+
 
 ### WS0 review round 1 (2026-11-05)
 - R4 (Gemma): **CLEAN — NO FINDINGS** (all 7 review items verified against
