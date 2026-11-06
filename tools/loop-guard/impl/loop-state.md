@@ -31,14 +31,16 @@ Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.6** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae applied;
 implementation review round 2 — BOTH workstreams' second-family gates SATISFIED —
-folded as D-ag, plan v1.13.6).
+folded as D-ag, plan v1.13.6; **Wave 0 BANKED** 2026-11-06: WS0 + WS1 both
+banked — review lanes ok (second-family gates satisfied), oracles green,
+named commits in the workstream table).
 
 ## Workstream table
 
 | WS | name | wave | brief | oracle | status | banked commit |
 |---|---|---|---|---|---|---|
-| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | — |
-| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | — |
+| WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
+| WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
 | WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
@@ -46,7 +48,7 @@ folded as D-ag, plan v1.13.6).
 
 ## Wave status
 
-- Wave 0 (WS0 + WS1, parallel — no dependency between their outputs): OPEN.
+- Wave 0 (WS0 + WS1, parallel — no dependency between their outputs): **BANKED 2026-11-06** (both workstreams: review rounds complete — round 2 R4 (Gemma) ok + R6 (Qwen) ok for BOTH, all findings adjudicated and applied (D-ae/D-ag), oracles green — `check-probe-artifacts.sh` GREEN in the no-`/dev/fd` environment and `diff-test.sh` GREEN (12/12 + 58-case selftest) — named commits in the workstream table). Details of the round-1/round-2 history below (stale as of the round-2 close; the workstream table above is current).
   - WS0: probe complete; review round 1 complete — R4 (Gemma) CLEAN
     (NO FINDINGS), R6 (Qwen) 1 high + 4 med (all genuine, all applied or
     scoped, D-ae): the HIGH was decisive — the D-ac send-point decision had
