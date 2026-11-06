@@ -1,3 +1,0 @@
-=== item f: CLI unknown-flag tolerance ===
-Error: Unknown option: --definitely-not-a-flag
-exit=1

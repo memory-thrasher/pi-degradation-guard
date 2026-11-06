@@ -208,6 +208,35 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
 - **NEXT**: re-review round 3 (WS1, 23f394c..D-af commit) + WS0 round 2
   (23f394c..2dd85ea — running as ws0-review-r2b).
 
+### WS0 review round 2 (2026-11-05) — re-review of the D-ae fold
+- R4 (Gemma): **2 findings — adjudicated: 1 REJECTED, 1 applied as wording fix** (no behavior change):
+  - **F1 med — REJECTED (chimera)**: claimed `armNoTurnFallbacks` was
+    "unreachable" in probe-negative.ts because turn_end sets
+    phase="observing" before agent_settled's
+    `phase === "await-aborted-turn-end"` check. Verified against both files:
+    probe-negative.ts contains NEITHER `armNoTurnFallbacks` NOR an
+    "observing" phase NOR that agent_settled check — its only send branch
+    (turn_end, `phase === "await-aborted"`) FIRED (run-5b: NEG-SEND-FROM-
+    TURN-END-BOUNDARY → NEGATIVE-CONTROL-CONFIRMED). The described constructs
+    belong to probe-events.ts, where the agent_settled branch FIRED in run-4
+    AND run-6 (state logs: SETTLED-ABORTED-RUN + NUDGE-SENT which=A). The
+    finding mixed the two files' phase vocabularies; its failure scenario
+    does not exist in either. (The lane's trailer even contained "NO FINDINGS
+    (Wait, I found findings. I will report them)." — wavered; testimony
+    failed re-verification.)
+  - **F2 med — APPLIED (wording)**: the B/C "fallback sends" in
+    probe-events.ts are no-ops by the single-nudge guard (`nudgeSent`) —
+    TRUE, but by design: a second identical send adds nothing (single-nudge
+    budget = the product's derived-state design, D-x). The ladder's signal —
+    NO-TURN-AFTER-SETTLED-SEND log lines + HINGE-FAILED shutdown — still
+    fires. The "delayed fallback" comment overstated; comment corrected in
+    probe-events.ts (both at the ladder description and at the guard).
+- **R6 (Qwen): INFRA-BLOCKED** (model unreachable after 4 probe attempts —
+  the known transient router unload; probe now shows Qwen UP). Re-run
+  pending (runner: impl/run-impl-ws0-r6-rerun.sh, gated behind WS1 r3 for
+  Qwen-overlap; writes into round impl-ws0-r2 in place).
+- **Second-family gate**: currently R4=ok (adjudicated), R6=pending re-run.
+
 ### WS0 review round 1 (2026-11-05)
 - R4 (Gemma): **CLEAN — NO FINDINGS** (all 7 review items verified against
   the committed artifacts; lane reported "covered well").

@@ -184,12 +184,20 @@ export default function (pi: any) {
   // RUN-2 FINDING: a send from the turn_end boundary handler is SILENTLY DROPPED
   // (no session line, no turn) — turn_end runs before the run settles, so the
   // session is not yet idle; the message queues onto the (aborted) run and is
-  // discarded with it. v3 therefore tries, in order:
+  // discarded with it. v3 therefore:
   //   NUDGE-A: agent_settled handler (the documented final-idle boundary —
   //            "runs requested here start after all settled handlers finish")
-  //   NUDGE-B: 20 s after NUDGE-A if no turn has started (delayed fallback)
+  //   NUDGE-B: 20 s after NUDGE-A if no turn has started
   //   NUDGE-C: 60 s after NUDGE-A as last resort; then HINGE-FAILED + shutdown
+  // REVIEW R2 WORDING FIX (WS0-r2 F2, adjudicated): B/C are delayed
+  // RE-OBSERVATIONS, not fallback SENDS — the single-nudge guard below makes
+  // their sendNudge calls no-ops (a second identical send could not add
+  // anything; the single-nudge budget matches the product's derived-state
+  // design, D-x). The ladder's signal is the NO-TURN-AFTER-SETTLED-SEND log
+  // lines + the HINGE-FAILED shutdown, all of which still fire.
   function sendNudge(which: string) {
+    // single-nudge guard: NUDGE-B/C calls from the no-turn ladder are no-ops
+    // by design (wording fix, WS0-r2 F2) — they observe, not resend
     if (nudgeSent) return;
     nudgeSent = true;
     nudgeSentTs = Date.now();
