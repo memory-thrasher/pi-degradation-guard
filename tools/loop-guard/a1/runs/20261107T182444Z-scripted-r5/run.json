@@ -1,0 +1,11 @@
+{
+  "runname": "scripted-r5",
+  "wall_seconds": 0.031,
+  "first_ts": 1794075884278,
+  "last_ts": 1794075884309,
+  "assistant_turns": 6,
+  "toolcalls": 5,
+  "models": [
+    "r5-loop"
+  ]
+}

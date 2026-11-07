@@ -47,6 +47,12 @@ done
 NREAL=$(grep -c . "$HERE/a1/reals.txt" || true)
 [ "$NREAL" -ge 3 ] && ok "A1.2 run count ($NREAL >= 3)" || bad "A1.2 run count ($NREAL < 3)"
 
+# the zero-action regex, shared by the assertion AND its fail-capability
+# mutation test (D-aj F3a: the wave's defining acceptance must itself be
+# fail-capable — a regex typo or a log-key rename in index.ts must not leave
+# an action-taking artifact green)
+zero_actions_red() { grep -q '"action":"nudge"\|"action":"abort"' "$1"; }
+
 check_real() { # <rundir>
   d="$1"
   label="$(basename "$d")"
@@ -55,7 +61,7 @@ check_real() { # <rundir>
   grep -q '"event":"load"' "$LL" || { bad "A1.2 $label: no load line (guard not provably loaded)"; return; }
   grep -q '"event":"turn_end"' "$LL" || { bad "A1.2 $label: no turn_end verdict lines"; return; }
   # zero actions
-  if grep -q '"action":"nudge"\|"action":"abort"' "$LL"; then bad "A1.2 $label: action taken (must be zero)"; else ok "A1.2 $label: zero actions"; fi
+  if zero_actions_red "$LL"; then bad "A1.2 $label: action taken (must be zero)"; else ok "A1.2 $label: zero actions"; fi
   # zero internal errors
   if grep -q '"event":"error"' "$LL"; then bad "A1.2 $label: internal error line(s)"; else ok "A1.2 $label: no internal errors"; fi
   # verdict/rules consistency: DEGENERATE lines must carry fired rules; CLEAN lines must not
@@ -125,7 +131,7 @@ for line in open(sys.argv[1]):
 sys.exit(0 if found else 1)
 EOF
   then ok "A1.3 $label: DEGENERATE with rule $rule, action=none"; else bad "A1.3 $label: DEGENERATE line lacks rule $rule or took an action"; fi
-  if grep -q '"action":"nudge"\|"action":"abort"' "$LL"; then bad "A1.3 $label: an action was taken (must be zero)"; else ok "A1.3 $label: zero actions across the run"; fi
+  if zero_actions_red "$LL"; then bad "A1.3 $label: an action was taken (must be zero)"; else ok "A1.3 $label: zero actions across the run"; fi
 }
 
 # session-level proof the pinned sequence is really in the artifact (not just the log)
@@ -176,13 +182,39 @@ then ok "A1.3 scripted-r1: session thinking carries >= 5 identical 30-char tiles
 check_scripted "$SR5" R5
 check_scripted "$SR1" R1
 
-# signal block written by the guard on DEGENERATE
-if grep -q "loop-guard signal" /home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt 2>/dev/null \
-   && grep -q "DEGENERATE" /home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt 2>/dev/null; then
-  ok "A1.3: signal block written (DEGENERATE)"
-else
-  bad "A1.3: signal block missing or not DEGENERATE"
-fi
+# signal block — RUN-LOCAL (D-aj F3b: the oracle must not read the shared
+# last-write-wins file outside the evidence dir; snapshot-lane.sh copies the
+# block into each run dir only when its session line is that run's session).
+# The run's own identity = the session label (uuid@basename) recorded in its
+# first log line; the signal block's `session:` line must carry the SAME label.
+for d in "$SR5" "$SR1"; do
+  [ -z "$d" ] && continue
+  RUNLABEL=$(head -1 "$d/log-lines.jsonl" 2>/dev/null | grep -o '"session":"[^"]*"' | head -1 | sed 's/"session":"//; s/"$//')
+  if [ -n "$RUNLABEL" ] && [ -f "$d/signal.txt" ] \
+     && grep -q "verdict: DEGENERATE" "$d/signal.txt" 2>/dev/null \
+     && grep "session: " "$d/signal.txt" 2>/dev/null | grep -q "$RUNLABEL"; then
+    ok "A1.3 $(basename "$d"): run-local signal block (DEGENERATE, session-tied)"
+  else
+    bad "A1.3 $(basename "$d"): run-local signal block missing / not DEGENERATE / not session-tied"
+  fi
+done
+
+# zero-latency-perturbation bound (D-aj F5): the scripted lanes have ZERO
+# model latency, so their wall time IS the guard+loop overhead. A per-turn
+# blocking regression (e.g. the O(n^2) whole-session re-evaluation §3.3
+# exists to prevent) shows up here — "slower" must be checkable.
+for d in "$SR5" "$SR1"; do
+  [ -z "$d" ] && continue
+  W=$(python3 -c "import json; print(json.load(open('$d/run.json'))['wall_seconds'])" 2>/dev/null)
+  case "$W" in
+    ""|None) bad "A1.3 $(basename "$d"): wall_seconds not recorded" ;;
+    *) if python3 -c "import sys; sys.exit(0 if float('$W') < 30 else 1)"; then
+         ok "A1.3 $(basename "$d"): wall ${W}s < 30 (zero model latency — guard overhead bounded)"
+       else
+         bad "A1.3 $(basename "$d"): wall ${W}s >= 30 — guard perturbation?"
+       fi ;;
+  esac
+done
 
 # A1.3b: live-bait negative controls — healthy models under bait pressure must NOT trip
 NB=""
@@ -226,7 +258,42 @@ else
   fi
 fi
 
-# ---------- fail-capability: a mutated scripted artifact must go RED ----------
+# ---------- harness selftest (D-aj F2/F4): the decision rule + snapshotter ----------
+echo "== harness selftest (decision rule + snapshotter) =="
+if (cd "$HERE" && node decision-selftest.mts > "$HERE/a1/a15-decision.out" 2>&1) \
+   && grep -q "DECISION-SELFTEST: GREEN" "$HERE/a1/a15-decision.out"; then
+  ok "decision-selftest.mts (the §3.4 decision rule: absent/in-window/distance/recurrence<0/window-expired/escape/null — 7 vectors)"
+else
+  bad "decision-selftest.mts"; tail -5 "$HERE/a1/a15-decision.out" 2>/dev/null
+fi
+# snapshot-lane.sh line-selection selftest (injectable log path — D-aj F4):
+# the D-ai anchor fix (quoted-basename matched nothing) is regression-tested
+# by the script itself, not only by committed artifact existence.
+T=$(mktemp -d 2>/dev/null) || T=""
+if [ -n "$T" ]; then
+  printf '%s\n' '{"type":"message","message":{"role":"user","content":"hi","timestamp":1794000000000}}' > "$T/fake.jsonl"
+  printf '%s\n' '{"session":"aaaa@fake.jsonl","event":"turn_end","verdict":"CLEAN"}' > "$T/guard.log"
+  printf '%s\n' '{"session":"bbbb@other.jsonl","event":"turn_end","verdict":"DEGENERATE"}' >> "$T/guard.log"
+  LOOP_GUARD_LOG="$T/guard.log" LOOP_GUARD_SIGNAL="$T/signal.txt" \
+    bash "$HERE/snapshot-lane.sh" selftest "$T/fake.jsonl" > /dev/null 2>&1
+  OUTD=$(ls -dt "$RUNS"/*-selftest 2>/dev/null | head -1)
+  if [ -n "$OUTD" ] && [ -s "$OUTD/log-lines.jsonl" ] \
+     && grep -q "@fake.jsonl" "$OUTD/log-lines.jsonl" 2>/dev/null \
+     && ! grep -q "bbbb@other.jsonl" "$OUTD/log-lines.jsonl" 2>/dev/null; then
+    ok "snapshot-lane.sh: per-session line selection (own line in, foreign line out — the D-ai anchor guard)"
+  else
+    bad "snapshot-lane.sh: line selection wrong (0-byte or foreign-line leak — D-ai bug #1 class)"
+  fi
+  if python3 -c "import json; json.load(open('$OUTD/run.json'))" 2>/dev/null; then
+    ok "snapshot-lane.sh: run.json parses"
+  else
+    bad "snapshot-lane.sh: run.json malformed"
+  fi
+  rm -rf "$OUTD" 2>/dev/null
+  rm -rf "$T" 2>/dev/null
+fi
+
+# ---------- fail-capability: mutated artifacts must go RED ----------
 echo "== oracle fail-capability =="
 MUTDIR=$(mktemp -d 2>/dev/null) || MUTDIR=""
 if [ -n "$MUTDIR" ] && [ -n "$SR5" ] && [ -f "$SR5/log-lines.jsonl" ]; then
@@ -247,6 +314,19 @@ EOF
     bad "fail-capability: mutated scripted-r5 artifact still PASSES (oracle is vacuous)"
   else
     ok "fail-capability: mutated scripted-r5 artifact goes RED"
+  fi
+  # (D-aj F3a) second mutation: the ZERO-ACTIONS acceptance itself must be
+  # fail-capable — flip a real-lane log line to an action and the shared
+  # regex (the one the A1.2/A1.3 assertions run) must detect it.
+  REALW=$(head -1 "$HERE/a1/reals.txt" 2>/dev/null)
+  if [ -n "$REALW" ] && [ -f "$REALW/log-lines.jsonl" ] && grep -q '"action":"none"' "$REALW/log-lines.jsonl"; then
+    cp "$REALW/log-lines.jsonl" "$MUTDIR/realmut-log.jsonl"
+    sed -i '0,/"action":"none"/s//"action":"nudge"/' "$MUTDIR/realmut-log.jsonl"
+    if zero_actions_red "$MUTDIR/realmut-log.jsonl"; then
+      ok "fail-capability: zero-action regex detects a flipped action line"
+    else
+      bad "fail-capability: the zero-action regex CANNOT detect an action (regex drift / key rename)"
+    fi
   fi
   rm -rf "$MUTDIR" 2>/dev/null || true
 else

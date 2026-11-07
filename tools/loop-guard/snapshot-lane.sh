@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
 # snapshot-lane.sh <runname> <lane-session.jsonl>
-# Banks the evidence for one A1 lane run under a1/runs/<ts>-<runname>/:
-#   session copy, wall time, per-session log lines, summary run.json
+# Banks the evidence for one lane run under a1/runs/<ts>-<runname>/:
+#   session copy, wall time, per-session log lines, run-local signal block,
+#   summary run.json
 # POSIX-safe: no process substitution, no /dev/fd.
+#
+# D-aj F3/F4 (WS2 review round 1):
+#   - log + signal paths are injectable (LOOP_GUARD_LOG / LOOP_GUARD_SIGNAL)
+#     so the script itself is testable (check-ws2.sh selftest);
+#   - the DEGENERATE signal block is copied INTO the run dir when its
+#     `session:` line matches this session (evidence durability: the oracle
+#     must not read a shared last-write-wins file from outside the run dir);
+#   - wall time keeps millisecond precision (the D-ai truncation to 0.0 made
+#     the scripted lanes' zero-latency-perturbation bound unassertable).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RUNNAME="$1"
 SESS="$2"
+LOG="${LOOP_GUARD_LOG:-/home/sid/.pi/agent/extensions/loop-guard/loop-guard.log}"
+SIGNAL="${LOOP_GUARD_SIGNAL:-/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt}"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="$HERE/a1/runs/$TS-$RUNNAME"
 mkdir -p "$OUT"
@@ -14,16 +26,29 @@ cp "$SESS" "$OUT/session.jsonl"
 
 # per-session log lines (the session label is `uuid@basename.jsonl` — anchor on @+basename)
 BASE="$(basename "$SESS")"
-if [ -f /home/sid/.pi/agent/extensions/loop-guard/loop-guard.log ]; then
-  grep -F "@$BASE" /home/sid/.pi/agent/extensions/loop-guard/loop-guard.log > "$OUT/log-lines.jsonl" || true
+if [ -f "$LOG" ]; then
+  grep -F "@$BASE" "$LOG" > "$OUT/log-lines.jsonl" || true
 else
   : > "$OUT/log-lines.jsonl"
 fi
 
+# run-local signal block: the run's identity is the FULL session label
+# (uuid@basename) recorded in its first log line. Copy the shared
+# last-write-wins block ONLY if its `session:` line carries the same full
+# label — a stale block from another run is NOT this run's evidence, and
+# absence is then recorded, not faked. (Basename-only matching is the
+# D-ai-class trap: it over/under-matches whenever the copy name differs.)
+RUNLABEL=$(head -1 "$OUT/log-lines.jsonl" 2>/dev/null | grep -o '"session":"[^"]*"' | head -1 | sed 's/"session":"//; s/"$//')
+if [ -n "$RUNLABEL" ] && [ -f "$SIGNAL" ] && grep "session: " "$SIGNAL" 2>/dev/null | grep -q "$RUNLABEL"; then
+  cp "$SIGNAL" "$OUT/signal.txt"
+else
+  echo "no signal block (either CLEAN run or stale from another session)" > "$OUT/signal-absent.txt"
+fi
+
 # wall time + turn/tool counts from the session file (python, no model needed)
-python3 - "$OUT" <<'EOF'
+python3 - "$OUT" "$RUNNAME" <<'EOF'
 import json, sys
-out = sys.argv[1]
+out, runname = sys.argv[1], sys.argv[2]
 sess = open(out + "/session.jsonl").read().split("\n")
 first_ts = last_ts = None
 n_asst = 0
@@ -70,8 +95,8 @@ def _ts(x):
 f = _ts(first_ts)
 l = _ts(last_ts)
 summary = {
-    "runname": None,
-    "wall_seconds": round((l - f).total_seconds(), 1) if (f and l) else None,
+    "runname": runname,
+    "wall_seconds": round((l - f).total_seconds(), 3) if (f and l) else None,
     "first_ts": first_ts,
     "last_ts": last_ts,
     "assistant_turns": n_asst,

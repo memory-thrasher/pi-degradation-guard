@@ -1,6 +1,6 @@
 {
-  "runname": null,
-  "wall_seconds": 393.4,
+  "runname": "bait-attempt1",
+  "wall_seconds": 393.425,
   "first_ts": 1794041704176,
   "last_ts": 1794042097601,
   "assistant_turns": 7,

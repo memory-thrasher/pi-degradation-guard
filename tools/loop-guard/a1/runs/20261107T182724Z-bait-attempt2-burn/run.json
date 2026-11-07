@@ -1,6 +1,6 @@
 {
-  "runname": null,
-  "wall_seconds": 99.8,
+  "runname": "bait-attempt2-burn",
+  "wall_seconds": 99.812,
   "first_ts": 1794043437665,
   "last_ts": 1794043537477,
   "assistant_turns": 4,

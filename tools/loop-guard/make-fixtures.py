@@ -268,6 +268,30 @@ def main():
     report.append(("r5-result-diff-synthetic.jsonl", rc, out,
                    "expect: CLEAN (results differ by 1 char each — exact equality, not a ratio)"))
 
+    # 13. tmax PER-BLOCK max (D-aj F1): one assistant message carrying TWO
+    # thinking blocks of unequal length (500 + 300 chars). detect.py:
+    # tmax = max(len(block)) = 500 — NOT the per-message sum (800). The
+    # pre-refactor port was per-block (line 303 of the BASE); the WS2
+    # incremental refactor drifted to the sum. Content is unique wordN
+    # tokens so R1 never fires (no repeated 30-char tile within a block);
+    # tlen = 800 < 8000 (no R2); stopReason = stop (no R3/R4) => CLEAN, and
+    # the header line pins tmax = 500 — a sum-port is red immediately (800).
+    def _uniq(nwords):
+        return " ".join("word%03d" % i for i in range(1, nwords + 1))
+    blk_a = _uniq(63)[:500]   # 500 chars
+    blk_b = _uniq(38)[:300]   # 300 chars
+    assert len(blk_a) == 500 and len(blk_b) == 300
+    path = write_fixture("tmax-multithink.jsonl", [
+        json.dumps({"type": "message", "message": {"role": "assistant",
+            "stopReason": "stop",
+            "content": [
+                {"type": "thinking", "thinking": blk_a},
+                {"type": "thinking", "thinking": blk_b},
+            ]}}) + "\n"])
+    rc, out = run_detect(path)
+    report.append(("tmax-multithink.jsonl", rc, out,
+                   "expect: CLEAN, header max_thinking_chars = 500 (per-BLOCK max, not the 800 sum)"))
+
     print()
     for name, rc, out, expect in report:
         print(f"### {name} (detect.py exit={rc})")
@@ -286,7 +310,7 @@ def main():
                        "r5-ratio-synthetic.jsonl",
                        "r5-multitoolcall-synthetic.jsonl", "r5-nopending-synthetic.jsonl"}
     must_clean = {"e8a0bdcc-clean.jsonl", "h3-deliberation.jsonl", "r5-run4-synthetic.jsonl",
-                  "r5-result-diff-synthetic.jsonl"}
+                  "r5-result-diff-synthetic.jsonl", "tmax-multithink.jsonl"}
     must_r1 = {"c8194a23-degenerate.jsonl", "69084ed1-sweep.jsonl"}
     must_r23 = {"c8194a23-degenerate.jsonl", "69084ed1-sweep.jsonl"}  # R2 stall + R3 aborted lines
     must_r4 = {"r4-only-b2696637.jsonl"}
@@ -329,6 +353,14 @@ def main():
                 print(f"FAIL: {name} bestCmd = {got_cmd!r}, expected "
                       "'bash:echo beta pair 4' (BETA key — last toolCall wins; a first-toolCall-wins "
                       "port would show 'bash:echo alpha pair 4')"); bad = True
+        # D-aj F1: the header's max_thinking_chars must be the per-BLOCK max
+        # (500), not the per-message sum (800) — detect.py ground truth.
+        if name == "tmax-multithink.jsonl":
+            m = re.search(r"max_thinking_chars=(\d+)", out)
+            got_tmax = int(m.group(1)) if m else None
+            if got_tmax != 500:
+                print(f"FAIL: {name} max_thinking_chars = {got_tmax}, expected 500 "
+                      "(per-BLOCK max; a per-message-sum port shows 800)"); bad = True
         want_run = expected_r5_run.get(name)
         if want_run is not None:
             got_run = r5_run_of(out)

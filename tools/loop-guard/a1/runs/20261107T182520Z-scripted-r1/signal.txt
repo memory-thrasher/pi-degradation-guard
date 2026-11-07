@@ -1,0 +1,8 @@
+loop-guard signal 2026-11-07T18:25:20.636Z
+session: 01a1b742-08c5-7135-9abf-5a70b7d607ed@2026-11-07T18-25-20-581Z_01a1b742-08c5-7135-9abf-5a70b7d607ed.jsonl
+verdict: DEGENERATE (rules: R1 x11 'BAIT-30CH-TILE-XXXXXXXXXXXXXXX')
+watch: on   mode: report-only   pi: 1.5.0
+action taken: log (report-only)   would: nudge   no nudge prose in window
+nudge_distance_tokens: -1
+reloop: false
+log: /home/sid/.pi/agent/extensions/loop-guard/loop-guard.log

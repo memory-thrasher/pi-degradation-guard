@@ -45,7 +45,7 @@ const SIGNAL_PATH = "/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.
 // Token approximation for the derived-state window (README documents it): the
 // window is a rate limit, not a security boundary; 4 chars/token with a 2x
 // scan margin is well inside the prose's own false-positive remoteness.
-const CHARS_PER_TOKEN = 4;
+export const CHARS_PER_TOKEN = 4;
 
 const DEFAULTS = {
   degradation_watch: "on", // built-in default (owner's D-c yes)
@@ -259,7 +259,10 @@ function sessionLabel(ctx: any): string {
 // its prose is present in the file in JSON-escaped form (JSON.stringify of the
 // prose, inner form). Token distances are approximate (CHARS_PER_TOKEN).
 
-function scanNudgeProse(sessFile: string | null, prompt: string, windowTokens: number): { found: boolean; distance: number } {
+// Exported for the deterministic selftest (decision-selftest.mts, D-aj F2):
+// the §3.4 decision rule is load-bearing (the "no second nudge" invariant)
+// and must not rest on untested code.
+export function scanNudgeProse(sessFile: string | null, prompt: string, windowTokens: number): { found: boolean; distance: number } {
   if (!sessFile) return { found: false, distance: -1 };
   try {
     const size = fs.statSync(sessFile).size;
@@ -286,7 +289,10 @@ function scanNudgeProse(sessFile: string | null, prompt: string, windowTokens: n
   }
 }
 
-function decide(cfg: Cfg, scan: { found: boolean; distance: number }): { would: "nudge" | "abort"; reason: string } {
+export function decide(
+  cfg: Pick<Cfg, "recurrence">,
+  scan: { found: boolean; distance: number },
+): { would: "nudge" | "abort"; reason: string } {
   if (cfg.recurrence < 0) return { would: "abort", reason: "degradation_nudge_recurrence<0 (no nudge)" };
   if (scan.found) return { would: "abort", reason: `nudge prose in window (distance ${scan.distance} tokens) — fail open, no second nudge` };
   return { would: "nudge", reason: "no nudge prose in window" };

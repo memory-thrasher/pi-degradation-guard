@@ -27,11 +27,13 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.7** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.8** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
 applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
-safeHandler label fixes folded as **D-ai**, plan v1.13.7 2026-11-07).
+safeHandler label fixes folded as **D-ai** (v1.13.7); WS2 review round 1
+findings — R4 1 med REJECTED (direct verification), R6 5 med ALL APPLIED —
+folded as **D-aj**, plan v1.13.8, 2026-11-07).
 
 ## Workstream table
 
@@ -39,7 +41,7 @@ safeHandler label fixes folded as **D-ai**, plan v1.13.7 2026-11-07).
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07) — pre-review commit pending** — build complete: extension wiring (3-key config + env + `/degradation`), dual-signal scope predicate, incremental `update`/`fold` (closes the §3.3 round-9 pin WS1 left unimplemented), log/signal per §3.5, fail-open, `report-only`/`self-break` hooks (env OR marker). A1: A1.1 diff+parity green; A1.2 3 real lanes (worker×2 + review×1, zero actions, zero errors, wall recorded); A1.3 **scripted-model DEGENERATE evidence (D-ai)** — `scripted/r5-loop` (R5) + `scripted/r1-burn` (R1) both flagged with right rule, `action: none`, zero actions, signal block written; 3 live-bait lanes retained as negative controls (zero false positives); A1.4 kill-test green (broken-guard error logged, lane completes). `A1-ORACLE: GREEN` incl. fail-capability. Next: WS2 review round 1 (R4 Gemma + R6 Qwen, second-family gate) → adjudicate → bank. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 1 COMPLETE — findings adjudicated + applied as D-aj (plan v1.13.8); round 2 (re-review of D-aj) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -349,6 +351,52 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   (`fold(update, lines) === evaluate(lines)`).
 - Selftest: `SequenceMatcher.ratio()` parity with Python difflib (0.85
   boundary cases), `cmd_key` cases.
+
+### WS2 A1 build (2026-11-07) — pre-review commit `bbd8d07`
+- Extension wiring (3-key config + env + `/degradation`), dual-signal scope
+  predicate, incremental `update`/`fold` (closes the §3.3 pin), log/signal
+  per §3.5, fail-open, report-only/self-break hooks (D-ah dual channel).
+- A1.3 (D-ai): scripted-model DEGENERATE lanes (`scripted/r5-loop` → R5,
+  `scripted/r1-burn` → R1) through the real agent loop + real guard wiring,
+  report-only, zero actions; 3 live-bait lanes as negative controls.
+- A1.4 kill-test: broken-guard error logged with real session label, lane
+  completes (KILL-OK).
+- Two D-ai-class bugs found + fixed while building (snapshotter anchor,
+  safeHandler label).
+
+### WS2 review round 1 (2026-11-07) — object `f423d3b..bbd8d07`
+- **R4 (Gemma)**: ok, 1 med — **REJECTED**: claimed `update()`'s
+  multi-toolCall pairing is a logic bug; that IS detect.py's pinned mechanics
+  (last-toolCall-wins / first-result-paired / extras-skipped). Direct
+  verification: detect.py and the TS `update` path give identical output on
+  `r5-multitoolcall-synthetic.jsonl` (run 5, bestCmd `'bash:echo beta pair
+  4'`, DEGENERATE). Same finding class as round-9's "contradiction".
+- **R6 (Qwen)**: ok, **5 med, ALL VALID, ALL APPLIED** (folded as **D-aj**,
+  plan v1.13.8):
+  - F1: tmax drifted to per-message SUM in the incremental refactor (BASE was
+    per-BLOCK, matching detect.py). Fixed + `tmax-multithink.jsonl` fixture
+    (13/13) + sanity gate; MUTATION-PROVEN (sum → red, restore → green).
+  - F2: decision rule (`scanNudgeProse`/`decide`) had zero executable tests
+    → exported + `decision-selftest.mts` (7 vectors, exact pi storage form
+    verified against E1/E2; in-window→abort, recurrence<0→abort, exact
+    distance, window-expired→re-nudge, escaped-prose, null-file fail-open).
+  - F3: fail-capability holes → zero-action regex now shared with a mutation
+    test; signal check RUN-LOCAL (snapshotter copies a session-tied block;
+    oracle ties via the run's first log-line label).
+  - F4: snapshotter untestable (hardcoded log path) + the D-ai anchor fix
+    had no regression test → `LOOP_GUARD_LOG`/`LOOP_GUARD_SIGNAL` injection
+    + in-oracle line-selection selftest.
+  - F5: no wall bound + 1-decimal truncation (scripted walls showed 0.0) →
+    millisecond precision (actual 0.031/0.002 s) + scripted wall `< 30` bound.
+- Re-snapshot incident (caught before banking): the 7 non-scripted lanes
+  were re-snapshotted from their COPY paths (basename `session.jsonl`) →
+  0-byte log-lines; re-snapshotted from the original session files; run
+  identity now rides on the log's full uuid@label.
+- **Second-family gate SATISFIED** (R4 ok + R6 ok). Oracle after fold:
+  `A1-ORACLE: GREEN` (13/13 diff + 19 parity + decision 7 vectors +
+  snapshotter selftest + dual mutations), `PROBE-ARTIFACTS: GREEN`,
+  `DIFF-TEST: GREEN (13/13 + selftest)`, secret-scan 0 hits (147 files).
+- Next: round 2 (re-review of the D-aj fold) → bank.
 
 ## Rules in force (from 02/03 process standards)
 

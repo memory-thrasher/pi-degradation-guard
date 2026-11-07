@@ -62,6 +62,8 @@ EXPECTED = {
     "r5-multitoolcall-synthetic.jsonl": "DEGENERATE",  # last-toolCall-wins + extra-results-skipped
     "r5-nopending-synthetic.jsonl": "DEGENERATE",      # pending reset (orphan toolResult emits no item)
     "r5-result-diff-synthetic.jsonl": "CLEAN",         # exact-result equality (R5 negative)
+    # D-aj F1: tmax is the per-BLOCK max (500), not the per-message sum (800)
+    "tmax-multithink.jsonl": "CLEAN",
 }
 try:
     ts = json.loads(ts_raw)
@@ -183,6 +185,7 @@ EXPECTED = {
     "r5-multitoolcall-synthetic.jsonl": "DEGENERATE",
     "r5-nopending-synthetic.jsonl": "DEGENERATE",
     "r5-result-diff-synthetic.jsonl": "CLEAN",
+    "tmax-multithink.jsonl": "CLEAN",
 }
 bad = []
 for name, exp in EXPECTED.items():

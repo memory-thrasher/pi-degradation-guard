@@ -418,9 +418,14 @@ export function initialDetState(): DetState {
 // Per-message analysis shared by analyze() (batch) and update() (live) so the
 // two paths cannot drift. Returns null for messages the batch path does not
 // count (content not an array — analyze() skips them before n_msg++).
+// tmax_block = the max length of a SINGLE thinking block in this message —
+// the EXACT detect.py semantics (`tmax = max(tmax, len(t))` per block), NOT
+// the per-message sum (D-aj F1: the incremental refactor had drifted to the
+// sum; detect.py and the pre-refactor port both use per-block).
 function analyzeMessage(m: any): {
   has_tool: boolean; n_tool: number; tlen: number; text: string;
   reps: Array<{ n: number; tile: string }>; stall: number; abort: number; burn: number;
+  tmax_block: number;
 } | null {
   const c = m.content;
   if (!Array.isArray(c)) return null;
@@ -428,6 +433,7 @@ function analyzeMessage(m: any): {
   let n_tool = 0;
   let text = "";
   let tlen = 0;
+  let tmax_block = 0;
   const reps: Array<{ n: number; tile: string }> = [];
   for (const x of c) {
     const k = x?.type;
@@ -439,6 +445,7 @@ function analyzeMessage(m: any): {
     } else if (k === "thinking") {
       const t = typeof x.thinking === "string" ? x.thinking : "";
       tlen += t.length;
+      if (t.length > tmax_block) tmax_block = t.length;
       if (t.length > 300) {
         const units: string[] = [];
         for (let i = 0; i < t.length - 30; i += 30) units.push(t.slice(i, i + 30));
@@ -455,6 +462,7 @@ function analyzeMessage(m: any): {
     stall: tlen > 8000 && !has_tool && text.length < 50 ? tlen : 0,
     abort: m.stopReason === "aborted" && tlen > 4000 && !has_tool ? tlen : 0,
     burn: m.stopReason === "length" && tlen > 4000 && text.length < 50 ? tlen : 0,
+    tmax_block,
   };
 }
 
@@ -472,7 +480,7 @@ export function update(prevState: DetState, msg: any, results: any[] = []): DetS
     if (a) {
       s.n_msg++;
       s.n_tool += a.n_tool;
-      if (a.tlen > s.tmax) s.tmax = a.tlen;
+      if (a.tmax_block > s.tmax) s.tmax = a.tmax_block;
       for (const r of a.reps) s.reps.push(r);
       if (a.stall) s.stalls.push(a.stall);
       if (a.abort) s.aborts.push(a.abort);

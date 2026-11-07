@@ -1,0 +1,11 @@
+{
+  "runname": "scripted-r1",
+  "wall_seconds": 0.002,
+  "first_ts": 1794075920633,
+  "last_ts": 1794075920635,
+  "assistant_turns": 1,
+  "toolcalls": 0,
+  "models": [
+    "r1-burn"
+  ]
+}
