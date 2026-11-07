@@ -20,7 +20,7 @@ AUDIT=/home/sid/.local/share/agent-tools/audit-run
 RD=/home/sid/.local/share/agent-audit/pi/round-impl-ws2-r1
 CFG=/home/sid/projects/pi/tools/loop-guard/audit/pi-cfg
 BASE=f423d3b
-HEAD=__HEAD__
+HEAD=bbd8d07
 Q4=llama.cpp/Qwen3.8-27B-Q4_K_M
 GEMMA=llama.cpp/gemma-4-26B-A4B-it-UD-Q6_K
 
@@ -43,7 +43,7 @@ run_lane() { # $1 = lane, $2 = provider/model
       --repo "$PROJ" --round impl-ws2-r1 --base "$BASE" --head "$HEAD" \
       --lanes "$lane" --family-b-lane "$lane" \
       --model-a "$Q4" --model-b "$model" \
-      --scope "tools/loop-guard/index.ts tools/loop-guard/detector.ts tools/loop-guard/check-ws2.sh tools/loop-guard/snapshot-lane.sh tools/loop-guard/README.md tools/loop-guard/impl/WS2-BRIEF.md tools/loop-guard/a1/ tools/loop-guard/impl/loop-state.md" \
+      --scope "tools/loop-guard/index.ts tools/loop-guard/detector.ts tools/loop-guard/scripted-bait.ts tools/loop-guard/check-ws2.sh tools/loop-guard/snapshot-lane.sh tools/loop-guard/README.md tools/loop-guard/impl/WS2-BRIEF.md tools/loop-guard/a1/ tools/loop-guard/impl/loop-state.md" \
       --lane-timeout 5400
   return $?
 }
