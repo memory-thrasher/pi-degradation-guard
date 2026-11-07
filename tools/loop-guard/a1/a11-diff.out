@@ -10,7 +10,8 @@ PASS r5-ratio-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': Fals
 PASS r5-result-diff-synthetic.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
 PASS r5-run4-synthetic.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
 PASS r5-run5-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS tmax-multithink.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
 PASS ws06-action-loop.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
-PASS manifest mapping (12 fixtures, verdicts match EXPECTED)
+PASS manifest mapping (13 fixtures, verdicts match EXPECTED)
 
-DIFF-TEST: GREEN (12/12 fixtures + selftest)
+DIFF-TEST: GREEN (13/13 fixtures + selftest)

@@ -398,6 +398,32 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   `DIFF-TEST: GREEN (13/13 + selftest)`, secret-scan 0 hits (147 files).
 - Next: round 2 (re-review of the D-aj fold) → bank.
 
+## Job watchdog (2026-11-07, owner direction: "monitor the agents and yourself with crons so the main session doesn't idle-wait for something that will never happen")
+
+- Mechanism (all proven before trusting — self-test wakes delivered end-to-end):
+  - **Wake channel**: `herdr pane send-text wN:p2 "<msg>"` + `send-keys wN:p2 Enter`
+    (arrives as a queued user message in the main session — the E17 delivery path).
+  - **Scheduler**: cron CLI blocked by pi-jail; host systemd user bus unreachable
+    from the jail (no /run/user, no D-Bus). Units `watchdog.service`/`watchdog.timer`
+    left in place for host-side use; the EFFECTIVE scheduler is the supervised loop
+    `monitor_start name=watchdog-loop` (sh while-loop, 120 s period).
+  - **Logic**: `tools/loop-guard/watchdog.sh` (POSIX sh, no process substitution).
+    Registry `watch-registry.jsonl` (one JSON/line per long job: statuses[],
+    runner_pid, pane, deadline_min, wake_done, wake_deadline, my_session_file).
+    Triggers: all-statuses-present → wake(done); status says error/infra-blocked →
+    wake(warn); runner pid dead + statuses incomplete → wake(died); elapsed >
+    deadline → wake(deadline); wake sent >15 min ago AND my session mtime
+    unchanged → ESCALATION wake (self-monitor). Heartbeat every cycle to
+    `watchdog-state.jsonl`.
+- **STANDING RULE — every turn that touches a long job starts with**:
+  1. `monitor_status` (watchdog-loop ALIVE? review runner ALIVE?)
+  2. `tail -3 tools/loop-guard/watchdog-state.jsonl` (is the scheduler beating?)
+  3. `tail -5 impl/impl-*.log` + the round's `out/*.status` if present.
+- A job is REGISTERED with the watchdog the moment it is launched (registry
+  entry appended), and REMOVED/marked done by the watchdog on wake. Never end a
+  turn on "waiting for X" without (a) a registered watchdog entry and
+  (b) the loop verified alive in the same action that ends the turn.
+
 ## Rules in force (from 02/03 process standards)
 
 - Banking = review lanes clean + oracle green + NAMED commit, recorded above.
