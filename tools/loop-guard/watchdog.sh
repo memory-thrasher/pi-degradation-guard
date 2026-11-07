@@ -1,12 +1,15 @@
 #!/bin/sh
 # cron-watchdog.sh — independent monitor for long jobs AND for the main
-# session itself. Runs every 2 min under system cron (absolute paths only —
-# cron has a minimal env; NO process substitution — sandbox may lack /dev/fd).
+# session itself. Runs every 120 s (supervised loop; see unit files for
+# host-side systemd use). POSIX sh; NO process substitution (sandbox may
+# lack /dev/fd); python3 for JSON handling (registry entries can be
+# concatenated on one line — a naive line-per-entry parser produced a
+# FALSE "runner died" wake on 2026-11-07 when an append glued onto a
+# missing trailing newline; the parser now normalizes via JSON decode).
 #
-# Registry: watch-registry.jsonl (one JSON per line, appended by the main
-# session when it launches a long job).
+# Registry: watch-registry.jsonl (one JSON object per long job).
 #   {id, job, statuses:[files], runner_pid: n|null, pane, deadline_min,
-#    wake_done, wake_deadline, created, my_session_file}
+#    wake_done, wake_deadline, created, my_session_file, state}
 #
 # State: watchdog-state.jsonl (heartbeat + every action, with reason).
 #
@@ -19,7 +22,7 @@
 #      mtime unchanged since that wake                 -> wake (ESCALATION, once)
 #   6. otherwise                                        -> heartbeat only
 #
-# Wake = herdr pane send-text <pane> "<msg>" + send-keys Enter  (arrives as a
+# Wake = herdr pane send-text <pane> "<msg>" + send-keys Enter (arrives as a
 # queued user message in the main session — the E17-proven delivery path).
 
 DIR=/home/sid/projects/pi/tools/loop-guard
@@ -36,7 +39,7 @@ log() {
 if [ -f "$LOCK" ]; then
   OLD=$(cat "$LOCK" 2>/dev/null)
   if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
-    exit 0   # another watchdog still running
+    exit 0
   fi
 fi
 echo $$ > "$LOCK" 2>/dev/null || true
@@ -46,22 +49,78 @@ touch "$STATE" 2>/dev/null || true
 
 # --- send one wake (text + Enter) ---
 send_wake() {
-  pane="$1"; msg="$2"
-  # quote-safe: herdr takes TEXT positionally
-  "$HERDR" pane send-text "$pane" "$msg" >/dev/null 2>&1
-  "$HERDR" pane send-keys "$pane" Enter >/dev/null 2>&1
+  "$HERDR" pane send-text "$1" "$2" >/dev/null 2>&1
+  "$HERDR" pane send-keys "$1" Enter >/dev/null 2>&1
 }
 
-PENDING=$(grep -c '"state":"pending"' "$REG" 2>/dev/null) || PENDING=0
-[ "$PENDING" -gt 0 ] || { log heartbeat "no pending jobs"; exit 0; }
+# --- normalize: emit pending entries, one JSON object per line ---
+PEND=$DIR/.watchdog-pending.tmp
+python3 - "$REG" "$PEND" <<'PYEOF'
+import json, sys
+reg, out = sys.argv[1], sys.argv[2]
+dec = json.JSONDecoder()
+w = open(out, 'w')
+try:
+    raw = open(reg).read()
+except Exception:
+    raw = ''
+bad = 0
+for l in raw.split('\n'):
+    i = 0
+    while i < len(l):
+        while i < len(l) and l[i] in ' \t':
+            i += 1
+        if i >= len(l):
+            break
+        try:
+            o, i = dec.raw_decode(l, i)
+        except Exception:
+            bad += 1
+            break
+        if o.get('state') == 'pending':
+            w.write(json.dumps(o) + '\n')
+w.close()
+if bad:
+    sys.stderr.write('registry-malformed-segments:%d\n' % bad)
+PYEOF
+PENDING=$(wc -l < "$PEND" 2>/dev/null) || PENDING=0
+[ "$PENDING" -gt 0 ] || { rm -f "$PEND" 2>/dev/null; log heartbeat "no pending jobs"; exit 0; }
 
-# process each pending entry (line-based; entries are one-line JSON)
-grep '"state":"pending"' "$REG" 2>/dev/null | while IFS= read -r entry; do
-  ID=$(printf '%s' "$entry" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+# --- mark an entry done (python: rewrite registry with that id flipped) ---
+mark_done() {
+  python3 - "$REG" "$1" <<'PYEOF'
+import json, sys
+reg, target = sys.argv[1], sys.argv[2]
+dec = json.JSONDecoder()
+objs, bad = [], 0
+raw = open(reg).read()
+for l in raw.split('\n'):
+    i = 0
+    while i < len(l):
+        while i < len(l) and l[i] in ' \t':
+            i += 1
+        if i >= len(l):
+            break
+        try:
+            o, i = dec.raw_decode(l, i)
+        except Exception:
+            bad += 1
+            break
+        objs.append(o)
+for o in objs:
+    if o.get('id') == target:
+        o['state'] = 'done'
+open(reg, 'w').write('\n'.join(json.dumps(o) for o in objs) + '\n')
+if bad:
+    sys.stderr.write('registry-malformed-segments:%d\n' % bad)
+PYEOF
+}
+
+while IFS= read -r entry; do
+  ID=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('id',''))" 2>/dev/null)
   [ -z "$ID" ] && continue
 
-  # statuses
-  NST=$(printf '%s' "$entry" | grep -o '"statuses":\[[^]]*\]' | grep -o '"[^"]*\.status"' | tr -d '"')
+  NST=$(printf '%s' "$entry" | python3 -c "import json,sys; print(' '.join(json.load(sys.stdin).get('statuses',[])))" 2>/dev/null)
   NALL=0; NOK=0; WARN=""
   for f in $NST; do
     NALL=$((NALL+1))
@@ -73,37 +132,29 @@ grep '"state":"pending"' "$REG" 2>/dev/null | while IFS= read -r entry; do
     fi
   done
 
-  # runner liveness
-  RP=$(printf '%s' "$entry" | grep -o '"runner_pid":[0-9]*' | sed 's/.*://')
+  RP=$(printf '%s' "$entry" | python3 -c "import json,sys; v=json.load(sys.stdin).get('runner_pid'); print(v if v is not None else '')" 2>/dev/null)
   RUNNER_DEAD=0
-  if [ -n "$RP" ] && [ "$RP" != "null" ]; then
-    kill -0 "$RP" 2>/dev/null || RUNNER_DEAD=1
-  fi
+  [ -n "$RP" ] && { kill -0 "$RP" 2>/dev/null || RUNNER_DEAD=1; }
 
-  # deadline
-  CREATED=$(printf '%s' "$entry" | sed 's/.*"created":"\([^"]*\)".*/\1/')
-  DL=$(printf '%s' "$entry" | grep -o '"deadline_min":[0-9]*' | sed 's/.*://')
+  CREATED=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('created',''))" 2>/dev/null)
+  DL=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('deadline_min',150))" 2>/dev/null)
   NOW_E=$(date +%s)
   CR_E=$(date -d "$CREATED" +%s 2>/dev/null) || CR_E=0
   ELAPSED_MIN=0
   [ "$CR_E" -gt 0 ] && ELAPSED_MIN=$(( (NOW_E - CR_E) / 60 ))
   [ -z "$DL" ] && DL=150
 
-  # my session mtime (self-monitor)
-  MYF=$(printf '%s' "$entry" | sed 's/.*"my_session_file":"\([^"]*\)".*/\1/')
-  MYPATH=$(printf '%s' "$MYF" | sed 's|~|/home/sid|')
+  MYPATH=$(printf '%s' "$entry" | python3 -c "import json,sys,os; print(os.path.expanduser(json.load(sys.stdin).get('my_session_file','')))" 2>/dev/null)
 
-  # last wake time for this id (from state)
   LAST_WAKE=$(grep "\"id\":\"$ID\"" "$STATE" 2>/dev/null | grep '"action":"wake"' | tail -1 | sed 's/.*"ts":"\([^"]*\)".*/\1/')
   LAST_WAKE_E=$(date -d "$LAST_WAKE" +%s 2>/dev/null) || LAST_WAKE_E=0
   MY_MTIME_E=$(stat -c %Y "$MYPATH" 2>/dev/null) || MY_MTIME_E=0
 
-  PANE=$(printf '%s' "$entry" | sed 's/.*"pane":"\([^"]*\)".*/\1/')
-  W1=$(printf '%s' "$entry" | sed 's/.*"wake_done":"\([^"]*\)".*/\1/')
-  W2=$(printf '%s' "$entry" | sed 's/.*"wake_deadline":"\([^"]*\)".*/\1/')
+  PANE=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('pane',''))" 2>/dev/null)
+  W1=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('wake_done',''))" 2>/dev/null)
+  W2=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('wake_deadline',''))" 2>/dev/null)
 
-  ACT=""
-  REASON=""
+  ACT=""; REASON=""
   if [ "$NALL" -gt 0 ] && [ "$NOK" -eq "$NALL" ]; then
     ACT="wake"; REASON="all-statuses-present"; MSG="$W1"
   elif [ -n "$WARN" ]; then
@@ -122,14 +173,12 @@ grep '"state":"pending"' "$REG" 2>/dev/null | while IFS= read -r entry; do
     send_wake "$PANE" "$MSG"
     printf '{"ts":"%s","id":"%s","action":"wake","reason":"%s"}\n' \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ID" "$REASON" >> "$STATE"
-    # mark entry done (replace state in registry copy)
-    grep -v "\"id\":\"$ID\"" "$REG" > "$REG.tmp" 2>/dev/null || true
-    printf '%s' "$entry" | sed 's/"state":"pending"/"state":"done"/' >> "$REG.tmp"
-    mv "$REG.tmp" "$REG"
+    mark_done "$ID"
   else
     log "heartbeat" "id=$ID $REASON"
   fi
-done
+done < "$PEND"
+rm -f "$PEND" 2>/dev/null
 
 log heartbeat "cycle-complete"
 rm -f "$LOCK" 2>/dev/null || true

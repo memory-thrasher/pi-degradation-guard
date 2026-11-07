@@ -400,6 +400,21 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   selftest)`, scripted-bait SELFTEST (real detector) PASS.
 - Note: the watchdog (owner-directed cron-equivalent) delivered this round's
   completion wake end-to-end — first live use of the mechanism.
+
+### Watchdog false-alarm incident + fix (2026-11-07)
+First live use (ws2-r3) produced a FALSE "runner died" wake while the runner
+was alive (R4 ok, R6 in flight). Root causes, both fixed:
+1. Registry append glued onto a missing trailing newline → one physical line
+   held two JSON objects; the old line-per-entry parser then mixed the
+   previous entry's dead runner_pid / statuses into the current one.
+2. The mark-done step (grep -v on id) was likewise line-fragile.
+Fix: watchdog.sh now normalizes the registry via JSON decode (handles
+concatenated objects; emits pending entries one-per-line; mark-done rewrites
+by id in python). PROVEN: a deliberately glued test registry is parsed
+correctly (only the right entry acted on; the other untouched). Registry
+discipline: every append must end with a newline; the watchdog tolerates
+gluing regardless. (Honesty note: the mechanism worked — it woke me — but its
+first verdict was wrong; the fix makes the verdict trustworthy.)
 - Next: round 3 (re-review of the D-ak fold) → bank.
 
 ### WS2 review round 1 (2026-11-07) — object `f423d3b..bbd8d07`
