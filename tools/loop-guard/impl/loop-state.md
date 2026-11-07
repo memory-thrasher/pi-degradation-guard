@@ -27,7 +27,7 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.9** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.10** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
 applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
@@ -35,8 +35,9 @@ safeHandler label fixes folded as **D-ai** (v1.13.7); WS2 review round 1
 findings — R4 1 med REJECTED (direct verification), R6 5 med ALL APPLIED —
 folded as **D-aj** (v1.13.8); WS2 review round 2 findings — R4 1 med REJECTED
 (tlen semantics; ambiguous header comment clarified), R6 4 findings ALL APPLIED
-(+ untracked detect.py reference committed into the tree) — folded as **D-ak**,
-plan v1.13.9, 2026-11-07).
+(+ untracked detect.py reference committed into the tree) — folded as **D-ak**
+(v1.13.9); WS2 review round 3 findings — **R4 CLEAN (count=0)**, R6 3 findings
+(1 med + 2 low) ALL APPLIED — folded as **D-al**, plan v1.13.10, 2026-11-07).
 
 ## Workstream table
 
@@ -44,7 +45,7 @@ plan v1.13.9, 2026-11-07).
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 2 COMPLETE — findings adjudicated + applied as D-ak (plan v1.13.9); round 3 (re-review of D-ak) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 3 COMPLETE — R4 CLEAN (count=0), R6 3 findings ALL APPLIED as D-al (plan v1.13.10); round 4 (re-review of D-al) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -400,6 +401,22 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   selftest)`, scripted-bait SELFTEST (real detector) PASS.
 - Note: the watchdog (owner-directed cron-equivalent) delivered this round's
   completion wake end-to-end — first live use of the mechanism.
+
+### WS2 review round 3 (2026-11-07) — object `291cc32..fba394f` (D-ak fold)
+- **R4 (Gemma)**: **CLEAN, count=0** — the D-ak fold passed re-review with zero
+  findings (first clean R4 of the WS2 series).
+- **R6 (Qwen)**: ok, **3 findings (1 med + 2 low), ALL VALID, ALL APPLIED**
+  (folded as **D-al**, plan v1.13.10):
+  - F1 med: the D-ak F3 bait↔real-detector selftest was never wired into a
+    gate (one-off manual run; R6 proved by mutation: R5_PAIRS 5→4 left the
+    oracle green off stale artifacts) → now a gate in check-ws2.sh A1.1;
+    fail-capability re-proven through the gate.
+  - F2 low: the 3-case snapshotter selftest's no-signal case never asserted
+    the absent-record was written → assertion added; fail-capability proven.
+  - F3 low: README "12/12" stale vs 13/13 → fixed.
+- **Second-family gate SATISFIED**. All oracles green after fold.
+- Convergence: R4 clean for the first time; R6 findings shrink 5 → 4 → 3.
+- Next: round 4 (re-review of the D-al fold) → bank if clean.
 
 ### Watchdog false-alarm incident + fix (2026-11-07)
 First live use (ws2-r3) produced a FALSE "runner died" wake while the runner

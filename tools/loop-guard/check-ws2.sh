@@ -36,6 +36,15 @@ if (cd "$HERE" && node detector.ts --selftest > "$HERE/a1/a11-self.out" 2>&1) \
 else
   bad "detector selftest"; tail -5 "$HERE/a1/a11-self.out" 2>/dev/null
 fi
+# (D-al F1) the bait<->real-detector selftest (D-ak F3) MUST be a gate, not a
+# one-off manual run: R6 round-3 PROVED that with it unwired, a bait drift
+# (R5_PAIRS 5 -> 4) left the oracle green off the stale artifacts.
+if (cd "$HERE" && node --experimental-strip-types scripted-bait.ts --selftest > "$HERE/a1/a11-bait-self.out" 2>&1) \
+   && grep -q "SELFTEST: PASS" "$HERE/a1/a11-bait-self.out"; then
+  ok "scripted-bait selftest PASS — bait<->real-detector link in the gate ($(tail -1 "$HERE/a1/a11-bait-self.out" | sed 's/^SELFTEST: PASS //'))"
+else
+  bad "scripted-bait selftest"; tail -5 "$HERE/a1/a11-bait-self.out" 2>/dev/null
+fi
 
 # ---------- A1.2: real lanes under report-only ----------
 echo "== A1.2 real lanes (>=3, worker/review mix) =="
@@ -290,12 +299,15 @@ if [ -n "$T" ]; then
   LOOP_GUARD_LOG="$T/guard.log" LOOP_GUARD_SIGNAL="$T/signal.txt" \
     bash "$HERE/snapshot-lane.sh" selftest "$T/fake.jsonl" > /dev/null 2>&1
   OUTD=$(ls -dt "$RUNS"/*-selftest 2>/dev/null | head -1)
+  # (D-al F2) case 1 (no signal file) must also assert the ABSENT RECORD was
+  # written — "absence is recorded, not faked" is half the else-branch contract
   if [ -n "$OUTD" ] && [ -s "$OUTD/log-lines.jsonl" ] \
      && grep -q "@fake.jsonl" "$OUTD/log-lines.jsonl" 2>/dev/null \
-     && ! grep -q "bbbb@other.jsonl" "$OUTD/log-lines.jsonl" 2>/dev/null; then
-    ok "snapshot-lane.sh: per-session line selection (own line in, foreign line out — the D-ai anchor guard)"
+     && ! grep -q "bbbb@other.jsonl" "$OUTD/log-lines.jsonl" 2>/dev/null \
+     && [ -f "$OUTD/signal-absent.txt" ]; then
+    ok "snapshot-lane.sh: per-session line selection (own line in, foreign line out — the D-ai anchor guard) + no-signal case leaves signal-absent.txt"
   else
-    bad "snapshot-lane.sh: line selection wrong (0-byte or foreign-line leak — D-ai bug #1 class)"
+    bad "snapshot-lane.sh: line selection wrong (0-byte or foreign-line leak — D-ai bug #1 class) or no-signal absent-record missing"
   fi
   if python3 -c "import json; json.load(open('$OUTD/run.json'))" 2>/dev/null; then
     ok "snapshot-lane.sh: run.json parses"

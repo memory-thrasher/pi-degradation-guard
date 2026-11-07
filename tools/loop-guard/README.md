@@ -92,7 +92,7 @@ error}. Out-of-scope instances log NOTHING.
 ## Verification
 
 - `bash tools/loop-guard/diff-test.sh` — differential vs detect.py
-  (12/12 fixtures + selftest, incl. the §3.3 parity selftest:
+  (13/13 fixtures + selftest, incl. the §3.3 parity selftest:
   `stateResult(fold(lines)) === evaluate(lines)` on every fixture).
 - `bash tools/loop-guard/check-ws2.sh` — the A1 oracle (report-only lanes,
   bait, kill-test, fail-capable, no `/dev/fd` dependency).
