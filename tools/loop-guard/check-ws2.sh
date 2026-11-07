@@ -251,6 +251,16 @@ else
   else
     bad "A1.4: SELF_BREAK error line missing from log"
   fi
+  # (D-ak F1) the D-ai safeHandler fix made the error line carry the run's REAL
+  # session label (the old code logged "unknown" — an unattributable line). The
+  # ATTRIBUTION is the acceptance property: pin it.
+  ERRSESS=$(grep '"event":"error"' "$LL" 2>/dev/null | head -1 | grep -o '"session":"[^"]*"' | head -1 | sed 's/"session":"//; s/"$//')
+  LOADSESS=$(head -1 "$LL" 2>/dev/null | grep -o '"session":"[^"]*"' | head -1 | sed 's/"session":"//; s/"$//')
+  if [ -n "$ERRSESS" ] && [ "$ERRSESS" = "$LOADSESS" ] && [ "$ERRSESS" != "unknown" ]; then
+    ok "A1.4: error line attributed to the run's real session label (D-ai safeHandler fix pinned)"
+  else
+    bad "A1.4: error line NOT attributed (error session='$ERRSESS' vs load session='$LOADSESS') — D-ai safeHandler label regression"
+  fi
   if grep -q "KILL-OK" "$KILL/session.jsonl" 2>/dev/null; then
     ok "A1.4: lane completed normally despite broken guard"
   else
@@ -270,7 +280,10 @@ fi
 # the D-ai anchor fix (quoted-basename matched nothing) is regression-tested
 # by the script itself, not only by committed artifact existence.
 T=$(mktemp -d 2>/dev/null) || T=""
+OUTD=""; OUTD2=""; OUTD3=""
+cleanup_selftest() { rm -rf "${OUTD:-}" "${OUTD2:-}" "${OUTD3:-}" "$T" 2>/dev/null; }
 if [ -n "$T" ]; then
+  trap 'cleanup_selftest' EXIT
   printf '%s\n' '{"type":"message","message":{"role":"user","content":"hi","timestamp":1794000000000}}' > "$T/fake.jsonl"
   printf '%s\n' '{"session":"aaaa@fake.jsonl","event":"turn_end","verdict":"CLEAN"}' > "$T/guard.log"
   printf '%s\n' '{"session":"bbbb@other.jsonl","event":"turn_end","verdict":"DEGENERATE"}' >> "$T/guard.log"
@@ -289,8 +302,29 @@ if [ -n "$T" ]; then
   else
     bad "snapshot-lane.sh: run.json malformed"
   fi
-  rm -rf "$OUTD" 2>/dev/null
-  rm -rf "$T" 2>/dev/null
+  # (D-ak F2) the signal COPY branch (full-uuid match -> cp) and the STALE-REJECT
+  # branch were previously unexercised (the selftest pointed at a signal file
+  # that was never created). Pin both.
+  printf 'loop-guard signal selftest\nsession: aaaa@fake.jsonl\nverdict: DEGENERATE (rules: R5 run 5 BAIT)\n' > "$T/signal.txt"
+  LOOP_GUARD_LOG="$T/guard.log" LOOP_GUARD_SIGNAL="$T/signal.txt" \
+    bash "$HERE/snapshot-lane.sh" selftest-sig "$T/fake.jsonl" > /dev/null 2>&1
+  OUTD2=$(ls -dt "$RUNS"/*-selftest-sig 2>/dev/null | head -1)
+  if [ -n "$OUTD2" ] && [ -f "$OUTD2/signal.txt" ] && grep -q "session: aaaa@fake.jsonl" "$OUTD2/signal.txt" 2>/dev/null; then
+    ok "snapshot-lane.sh: signal COPIED when the run's full uuid@label matches (the D-aj copy branch)"
+  else
+    bad "snapshot-lane.sh: matching signal NOT copied (RUNLABEL extraction/match broken?)"
+  fi
+  printf 'loop-guard signal selftest\nsession: bbbb@other.jsonl\nverdict: DEGENERATE (rules: R5 run 5 BAIT)\n' > "$T/signal.txt"
+  LOOP_GUARD_LOG="$T/guard.log" LOOP_GUARD_SIGNAL="$T/signal.txt" \
+    bash "$HERE/snapshot-lane.sh" selftest-stale "$T/fake.jsonl" > /dev/null 2>&1
+  OUTD3=$(ls -dt "$RUNS"/*-selftest-stale 2>/dev/null | head -1)
+  if [ -n "$OUTD3" ] && [ -f "$OUTD3/signal-absent.txt" ] && [ ! -f "$OUTD3/signal.txt" ]; then
+    ok "snapshot-lane.sh: STALE signal rejected (no signal.txt; signal-absent.txt recorded — the unconditional-cp regression guard)"
+  else
+    bad "snapshot-lane.sh: stale signal NOT rejected (unconditional cp or basename-only match regression)"
+  fi
+  cleanup_selftest
+  trap - EXIT
 fi
 
 # ---------- fail-capability: mutated artifacts must go RED ----------

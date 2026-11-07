@@ -4,7 +4,12 @@
 // Pinned expressions (plan §3.2, quoted from detect.py):
 //   R1 tiles:  units = [t[i:i+30] for i in range(0, len(t)-30, 30)]  (non-overlapping, from offset 0)
 //              fires iff Counter(units).most_common(1)[0] count >= 5 (only if one thinking block len > 300)
-//   R2/R4:     tlen/text = per-message SUM of all thinking blocks / all text blocks
+//   R2/R4:     tlen = SUM of all THINKING blocks in the message (thinking ONLY —
+//               text never enters tlen; detect.py:63-65). `text` is a separate
+//               quantity (concatenation of all text blocks) used only as the
+//               condition text.length < 50: burn/stall = big thinking + minimal
+//               visible text. (D-ak: the prior paired-notation wording was
+//               ambiguous and produced a misread review finding.)
 //   R5:        pending set by EVERY assistant message to its LAST toolCall key or None;
 //              a toolResult emits one (key, resultText) item only if pending !== None, then clears;
 //              run += 1 iff res non-empty && res === prev.res && seqRatio(prev.key, key) >= 0.85,

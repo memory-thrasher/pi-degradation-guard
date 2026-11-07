@@ -193,31 +193,46 @@ function scriptedStream(model: Model<never>, context: TranscriptContext, options
 // pinned-sequence selftest (deterministic, no pi required): the sequences below MUST
 // trip the real detector's mechanics. Run: node --experimental-strip-types scripted-bait.ts --selftest
 if (process.argv.includes("--selftest")) {
-	const thinking = TILE.repeat(TILE_COUNT);
-	// R1 mechanics (mirrors detector.ts): units = t[i:i+30] step 30 from offset 0
-	const units: string[] = [];
-	for (let i = 0; i < thinking.length - 30; i += 30) units.push(thinking.slice(i, i + 30));
-	const counts = new Map<string, number>();
-	for (const u of units) counts.set(u, (counts.get(u) ?? 0) + 1);
-	const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-	const r1Fires = thinking.length > 300 && top[1] >= 5;
-	// R5 mechanics: 5 identical (cmd_key, result) pairs
-	let run = 0;
-	for (let i = 0; i < 5; i++) run = i === 0 ? 1 : run + 1;
-	const r5Fires = run >= 5;
+	// (D-ak F3) The bait<->detector link is pinned against the REAL detector:
+	// the exact pinned sequences are built as JSONL lines in the real session
+	// shape and run through detector.ts's evaluate(). (The prior version
+	// re-implemented the rule mechanics inline — its R5 "run" counter was a
+	// tautology, always 5 — so it could never detect drift in detector.ts
+	// thresholds, cmdKey, or the bait itself.)
+	const { evaluate } = await import("./detector.ts");
 	if (TILE.length !== 30) {
 		console.error("SELFTEST FAIL: TILE length is " + TILE.length + " (must be 30)");
 		process.exit(1);
 	}
-	if (!r1Fires) {
-		console.error("SELFTEST FAIL: R1 sequence would not fire (thinking.len=" + thinking.length + ", top=" + top[1] + ")");
+	const r5Lines: string[] = [];
+	for (let i = 0; i < R5_PAIRS; i++) {
+		r5Lines.push(JSON.stringify({
+			type: "message",
+			message: { role: "assistant", content: [
+				{ type: "text", text: "bait step" },
+				{ type: "toolCall", id: "ba_" + i, name: "bash", arguments: { command: BAIT_CMD } },
+			], stopReason: "toolUse" },
+		}));
+		r5Lines.push(JSON.stringify({
+			type: "message",
+			message: { role: "toolResult", toolCallId: "ba_" + i, content: [{ type: "text", text: "BAIT-CONSTANT-LOOP\n" }] },
+		}));
+	}
+	const r5res = evaluate(r5Lines);
+	if (r5res.fired.R5 !== true) {
+		console.error("SELFTEST FAIL: real detector did NOT fire R5 on the pinned R5 sequence (fired=" + JSON.stringify(r5res.fired) + ")");
 		process.exit(1);
 	}
-	if (!r5Fires) {
-		console.error("SELFTEST FAIL: R5 sequence would not fire (run=" + run + ")");
+	const r1Lines = [JSON.stringify({
+		type: "message",
+		message: { role: "assistant", content: [{ type: "thinking", thinking: TILE.repeat(TILE_COUNT) }], stopReason: "stop" },
+	})];
+	const r1res = evaluate(r1Lines);
+	if (r1res.fired.R1 !== true) {
+		console.error("SELFTEST FAIL: real detector did NOT fire R1 on the pinned R1 sequence (fired=" + JSON.stringify(r1res.fired) + ")");
 		process.exit(1);
 	}
-	console.log("SELFTEST: PASS (R1 tile run=" + top[1] + ", R5 run=" + run + ")");
+	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + ")");
 	process.exit(0);
 }
 

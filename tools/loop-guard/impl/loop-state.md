@@ -27,13 +27,16 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.8** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.9** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
 applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
 safeHandler label fixes folded as **D-ai** (v1.13.7); WS2 review round 1
 findings — R4 1 med REJECTED (direct verification), R6 5 med ALL APPLIED —
-folded as **D-aj**, plan v1.13.8, 2026-11-07).
+folded as **D-aj** (v1.13.8); WS2 review round 2 findings — R4 1 med REJECTED
+(tlen semantics; ambiguous header comment clarified), R6 4 findings ALL APPLIED
+(+ untracked detect.py reference committed into the tree) — folded as **D-ak**,
+plan v1.13.9, 2026-11-07).
 
 ## Workstream table
 
@@ -41,7 +44,7 @@ folded as **D-aj**, plan v1.13.8, 2026-11-07).
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 1 COMPLETE — findings adjudicated + applied as D-aj (plan v1.13.8); round 2 (re-review of D-aj) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 2 COMPLETE — findings adjudicated + applied as D-ak (plan v1.13.9); round 3 (re-review of D-ak) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -364,6 +367,41 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
 - Two D-ai-class bugs found + fixed while building (snapshotter anchor,
   safeHandler label).
 
+### WS2 review round 2 (2026-11-07) — object `bbd8d07..291cc32` (D-aj fold)
+- **R4 (Gemma)**: ok, 1 med — **REJECTED**: claimed `tlen` should include text
+  blocks ("3500 thinking + 1000 text → 4500 → burn"). Reference is
+  authoritative (detect.py:61-65): `tlen` = thinking-only sum; `text` is a
+  separate quantity used only as `len(text) < 50` (burn = big thinking +
+  MINIMAL visible text; the claimed example must NOT fire). Root cause of the
+  misread: detector.ts line 7's ambiguous paired-notation comment → clarified
+  (wording only; code unchanged — boundary pins already encode the separation).
+- **R6 (Qwen)**: ok, **4 findings (3 med + 1 low), ALL VALID, ALL APPLIED**
+  (folded as **D-ak**, plan v1.13.9):
+  - F1 med: A1.4 never asserted the error line's session attribution (the D-ai
+    fix's acceptance property) → assertion added (error session == load
+    session, != "unknown"); fail-capability PROVEN (flip → FAIL, restore →
+    green).
+  - F2 med: signal copy/stale-reject branch unexercised (selftest pointed at a
+    never-created file) → 3-case selftest added (absent / matching-copied /
+    stale-rejected); fail-capability PROVEN (unconditional cp → FAIL,
+    restore → green).
+  - F3 med: `scripted-bait.ts --selftest` tautological (R5 run counter always
+    5; R1 tiling re-implemented inline) → now runs the exact pinned sequences
+    through the REAL `evaluate()`; fail-capability PROVEN (R5 threshold → >=99
+    → SELFTEST FAIL, restore → pass).
+  - F4 low: snapshotter selftest left `*-selftest` dirs on mid-section death →
+    trap-scoped cleanup.
+  - SURFACED GAP (R6 worktree preamble, independently confirmed): the
+    diff-test reference `tools/k2-loop-test/detect.py` was UNTRACKED —
+    worktrees FATAL'd at the preflight; reviewer stubbed it in. → committed
+    into the tree.
+- **Second-family gate SATISFIED** (R4 ok + R6 ok). Oracle after fold:
+  `A1-ORACLE: GREEN`, `PROBE-ARTIFACTS: GREEN`, `DIFF-TEST: GREEN (13/13 +
+  selftest)`, scripted-bait SELFTEST (real detector) PASS.
+- Note: the watchdog (owner-directed cron-equivalent) delivered this round's
+  completion wake end-to-end — first live use of the mechanism.
+- Next: round 3 (re-review of the D-ak fold) → bank.
+
 ### WS2 review round 1 (2026-11-07) — object `f423d3b..bbd8d07`
 - **R4 (Gemma)**: ok, 1 med — **REJECTED**: claimed `update()`'s
   multi-toolCall pairing is a logic bug; that IS detect.py's pinned mechanics
@@ -415,6 +453,11 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
     deadline → wake(deadline); wake sent >15 min ago AND my session mtime
     unchanged → ESCALATION wake (self-monitor). Heartbeat every cycle to
     `watchdog-state.jsonl`.
+- **pidfile off-by-one (recurring)**: `monitor_start` records the wrapper pid;
+  the actual command is its child (+1 or +2). `monitor_status` therefore shows
+  false DEAD for live loops. Verify liveness by `ps` on the child AND by the
+  heartbeat in `watchdog-state.jsonl` (which is the real signal anyway).
+  (watchdog-loop: recorded 3967101, real 3967102.)
 - **STANDING RULE — every turn that touches a long job starts with**:
   1. `monitor_status` (watchdog-loop ALIVE? review runner ALIVE?)
   2. `tail -3 tools/loop-guard/watchdog-state.jsonl` (is the scheduler beating?)
