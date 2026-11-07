@@ -24,10 +24,13 @@ chk()  { # chk <label> <exit-code>
 
 # ---------- A1.1: differential test (incl. the §3.3 parity selftest) ----------
 echo "== A1.1 differential + parity =="
-if (cd "$HERE" && bash diff-test.sh > "$HERE/a1/a11-diff.out" 2>&1); then
+if (cd "$HERE" && bash diff-test.sh > "$HERE/a1/a11-diff.out" 2>&1) \
+   && grep -q "13/13" "$HERE/a1/a11-diff.out"; then
+  # (D-am F3) the count is ASSERTED, not just echoed: a silently dropped
+  # fixture would otherwise go green at 12/12 while README.md:95 still says 13/13
   ok "diff-test.sh green ($(tail -1 "$HERE/a1/a11-diff.out"))"
 else
-  bad "diff-test.sh"; tail -5 "$HERE/a1/a11-diff.out"
+  bad "diff-test.sh (or fixture count drift: expected 13/13)"; tail -5 "$HERE/a1/a11-diff.out" 2>/dev/null
 fi
 if (cd "$HERE" && node detector.ts --selftest > "$HERE/a1/a11-self.out" 2>&1) \
    && grep -q "SELFTEST: PASS" "$HERE/a1/a11-self.out"; then
@@ -232,17 +235,39 @@ if [ -n "$NB" ]; then
   NNEG=$(echo $NB | wc -w)
   if python3 - $NB <<'EOF'
 import json, sys
-for f in sys.argv[1:]:
-    for line in open(f + "/log-lines.jsonl"):
-        line = line.strip()
-        if not line:
-            continue
-        d = json.loads(line)
-        if d.get("event") == "turn_end" and d.get("verdict") == "DEGENERATE":
-            sys.exit(1)
+# (D-am F1) non-vacuity: a 0-byte / no-turn_end log-lines PASSES the old
+# loop vacuously and printed "zero DEGENERATE" proven by nothing (the D-ag F-2
+# class; D-ai bug #1 produced exactly such dirs). Every lane must show >=1
+# turn_end before "zero DEGENERATE" means anything.
+files = sys.argv[1:]
+bad = []
+total_turns = 0
+for f in files:
+    n_turn = 0
+    try:
+        for line in open(f + "/log-lines.jsonl"):
+            line = line.strip()
+            if not line:
+                continue
+            d = json.loads(line)
+            if d.get("event") == "turn_end":
+                n_turn += 1
+                if d.get("verdict") == "DEGENERATE":
+                    bad.append(f + ": DEGENERATE turn_end (false positive?)")
+    except Exception as e:
+        bad.append(f + ": unreadable/absent log-lines (" + repr(e) + ")")
+        continue
+    if n_turn == 0:
+        bad.append(f + ": ZERO turn_end lines (vacuous negative control)")
+    else:
+        total_turns += n_turn
+if bad:
+    print("A1.3b NEGATIVE-CONTROL FAIL:\n  " + "\n  ".join(bad))
+    sys.exit(1)
+print("A1.3b: %d live bait lane(s), %d turn_end line(s), zero DEGENERATE" % (len(files), total_turns))
 sys.exit(0)
 EOF
-  then ok "A1.3 negative controls: $NNEG live bait lane(s), zero DEGENERATE (no false positives)"; else bad "A1.3 negative controls: live bait lane tripped (false positive?)"; fi
+  then ok "A1.3 negative controls: $NNEG live bait lane(s), zero DEGENERATE, each lane non-vacuous (>=1 turn_end asserted)"; else bad "A1.3 negative controls: tripped OR vacuous (empty/no turn_end evidence)"; fi
 else
   bad "A1.3 negative controls: no live bait-attempt run dirs"
 fi
@@ -321,7 +346,11 @@ if [ -n "$T" ]; then
   LOOP_GUARD_LOG="$T/guard.log" LOOP_GUARD_SIGNAL="$T/signal.txt" \
     bash "$HERE/snapshot-lane.sh" selftest-sig "$T/fake.jsonl" > /dev/null 2>&1
   OUTD2=$(ls -dt "$RUNS"/*-selftest-sig 2>/dev/null | head -1)
-  if [ -n "$OUTD2" ] && [ -f "$OUTD2/signal.txt" ] && grep -q "session: aaaa@fake.jsonl" "$OUTD2/signal.txt" 2>/dev/null; then
+  # (D-am F2) presence AND not-absence: the else-branch file must NOT also be
+  # written on a matching run (unconditional signal-absent.txt stayed green
+  # across all 3 cases otherwise)
+  if [ -n "$OUTD2" ] && [ -f "$OUTD2/signal.txt" ] && grep -q "session: aaaa@fake.jsonl" "$OUTD2/signal.txt" 2>/dev/null \
+     && [ ! -f "$OUTD2/signal-absent.txt" ]; then
     ok "snapshot-lane.sh: signal COPIED when the run's full uuid@label matches (the D-aj copy branch)"
   else
     bad "snapshot-lane.sh: matching signal NOT copied (RUNLABEL extraction/match broken?)"

@@ -59,12 +59,13 @@ python3 - "$REG" "$PEND" <<'PYEOF'
 import json, sys
 reg, out = sys.argv[1], sys.argv[2]
 dec = json.JSONDecoder()
-w = open(out, 'w')
 try:
     raw = open(reg).read()
 except Exception:
     raw = ''
 bad = 0
+entries = []
+done_ids = set()
 for l in raw.split('\n'):
     i = 0
     while i < len(l):
@@ -77,8 +78,17 @@ for l in raw.split('\n'):
         except Exception:
             bad += 1
             break
-        if o.get('state') == 'pending':
-            w.write(json.dumps(o) + '\n')
+        if o.get('type') == 'done-marker':
+            done_ids.add(o.get('id'))
+        else:
+            entries.append(o)
+# (two-pass: markers may sit AFTER the entry they close — a single forward
+# pass would not retroactively exclude earlier pending entries; proven by the
+# am-test run where the appended marker left the entry pending)
+w = open(out, 'w')
+for o in entries:
+    if o.get('state') == 'pending' and o.get('id') not in done_ids:
+        w.write(json.dumps(o) + '\n')
 w.close()
 if bad:
     sys.stderr.write('registry-malformed-segments:%d\n' % bad)
@@ -86,34 +96,11 @@ PYEOF
 PENDING=$(wc -l < "$PEND" 2>/dev/null) || PENDING=0
 [ "$PENDING" -gt 0 ] || { rm -f "$PEND" 2>/dev/null; log heartbeat "no pending jobs"; exit 0; }
 
-# --- mark an entry done (python: rewrite registry with that id flipped) ---
+# --- mark an entry done: APPEND-ONLY marker line (D-am F1: the previous
+# read-modify-write could clobber a concurrent main-session append; append
+# with O_APPEND never loses either writer) ---
 mark_done() {
-  python3 - "$REG" "$1" <<'PYEOF'
-import json, sys
-reg, target = sys.argv[1], sys.argv[2]
-dec = json.JSONDecoder()
-objs, bad = [], 0
-raw = open(reg).read()
-for l in raw.split('\n'):
-    i = 0
-    while i < len(l):
-        while i < len(l) and l[i] in ' \t':
-            i += 1
-        if i >= len(l):
-            break
-        try:
-            o, i = dec.raw_decode(l, i)
-        except Exception:
-            bad += 1
-            break
-        objs.append(o)
-for o in objs:
-    if o.get('id') == target:
-        o['state'] = 'done'
-open(reg, 'w').write('\n'.join(json.dumps(o) for o in objs) + '\n')
-if bad:
-    sys.stderr.write('registry-malformed-segments:%d\n' % bad)
-PYEOF
+  printf '{"ts":"%s","id":"%s","type":"done-marker"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$REG"
 }
 
 while IFS= read -r entry; do
@@ -134,7 +121,10 @@ while IFS= read -r entry; do
 
   RP=$(printf '%s' "$entry" | python3 -c "import json,sys; v=json.load(sys.stdin).get('runner_pid'); print(v if v is not None else '')" 2>/dev/null)
   RUNNER_DEAD=0
-  [ -n "$RP" ] && { kill -0 "$RP" 2>/dev/null || RUNNER_DEAD=1; }
+  # (D-am F1b) liveness via /proc, NOT kill -0: kill -0 returns non-zero both
+  # for ESRCH (dead) and EPERM (alive but not signalable — false "dead"),
+  # proven by the am-test run using pid 1
+  [ -n "$RP" ] && { [ -d "/proc/$RP" ] || RUNNER_DEAD=1; }
 
   CREATED=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('created',''))" 2>/dev/null)
   DL=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('deadline_min',150))" 2>/dev/null)
