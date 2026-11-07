@@ -27,13 +27,11 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.6** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.7** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
-E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae applied;
-implementation review round 2 — BOTH workstreams' second-family gates SATISFIED —
-folded as D-ag, plan v1.13.6; **Wave 0 BANKED** 2026-11-06: WS0 + WS1 both
-banked — review lanes ok (second-family gates satisfied), oracles green,
-named commits in the workstream table).
+E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
+applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
+safeHandler label fixes folded as **D-ai**, plan v1.13.7 2026-11-07).
 
 ## Workstream table
 
@@ -41,7 +39,7 @@ named commits in the workstream table).
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | (written when Wave 1 opens, on Wave 0 banked outputs) | A1 | BLOCKED (wave) | — |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07) — pre-review commit pending** — build complete: extension wiring (3-key config + env + `/degradation`), dual-signal scope predicate, incremental `update`/`fold` (closes the §3.3 round-9 pin WS1 left unimplemented), log/signal per §3.5, fail-open, `report-only`/`self-break` hooks (env OR marker). A1: A1.1 diff+parity green; A1.2 3 real lanes (worker×2 + review×1, zero actions, zero errors, wall recorded); A1.3 **scripted-model DEGENERATE evidence (D-ai)** — `scripted/r5-loop` (R5) + `scripted/r1-burn` (R1) both flagged with right rule, `action: none`, zero actions, signal block written; 3 live-bait lanes retained as negative controls (zero false positives); A1.4 kill-test green (broken-guard error logged, lane completes). `A1-ORACLE: GREEN` incl. fail-capability. Next: WS2 review round 1 (R4 Gemma + R6 Qwen, second-family gate) → adjudicate → bank. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |

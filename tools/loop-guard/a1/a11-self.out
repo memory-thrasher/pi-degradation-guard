@@ -1,0 +1,81 @@
+(node:1892370) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/detector.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/sid/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok ratio('',''): 1 (want 1)
+ok ratio('abc','abc'): 1 (want 1)
+ok ratio('abc',''): 0 (want 0)
+ok ratio('abcd','bcda'): 0.75 (want 0.75)
+ok ratio('abc','def'): 0 (want 0)
+ok ratio('bash:grep a b','bash:grep a c'): 0.9230769230769231 (want 0.9230769230769231)
+ok ratio('x'*50, 'x'*49+'y'): 0.98 (want 0.98)
+ok autojunk('a'*250+'b' vs 'a'*250+'c'): 0.9960159362549801 (want 0.9960159362549801)
+ok autojunk('x'*120+'yx'*120+'z' vs 'w'/'v' variant): 0.49586776859504134 (want 0.49586776859504134)
+ok autojunk('a'*1000 identical): 1 (want 1)
+ok ratio 0.8276 (< 0.85, no pair): 0.8275862068965517 (want 0.8275862068965517)
+ok ratio 0.8621 (>= 0.85, pairs): 0.8620689655172413 (want 0.8620689655172413)
+ok pyNum(3.14159): 3.14159 (want 3.14159)
+ok pyNum(0.0001): 0.0001 (want 0.0001)
+ok pyNum(0.00001): 1e-05 (want 1e-05)
+ok pyNum(0.000015): 1.5e-05 (want 1.5e-05)
+ok pyNum(2.5e-10): 2.5e-10 (want 2.5e-10)
+ok pyNum(1e-16): 1e-16 (want 1e-16)
+ok pyNum(10000000000000000): 1e+16 (want 1e+16)
+ok pyNum(15000000000000000): 1.5e+16 (want 1.5e+16)
+ok pyNum(1e+21): 1e+21 (want 1e+21)
+ok pyNum(-1.5): -1.5 (want -1.5)
+ok pyNum(123456789.123): 123456789.123 (want 123456789.123)
+ok pyNum(0.1): 0.1 (want 0.1)
+ok pyNum(0.30000000000000004): 0.30000000000000004 (want 0.30000000000000004)
+ok pyNum(1e+300): 1e+300 (want 1e+300)
+ok pyNum(1e-300): 1e-300 (want 1e-300)
+ok pyNum(1234567.89012345): 1234567.89012345 (want 1234567.89012345)
+ok pyNum(6.02e+23): 6.02e+23 (want 6.02e+23)
+ok pyNum(1.7976931348623157e+308): 1.7976931348623157e+308 (want 1.7976931348623157e+308)
+ok pyNum(5e-324): 5e-324 (want 5e-324)
+ok pyFloat(0): 0.0 (want 0.0)
+ok pyFloat(0): -0.0 (want -0.0)
+ok pyFloat(1): 1.0 (want 1.0)
+ok pyFloat(1000000000000000): 1000000000000000.0 (want 1000000000000000.0)
+ok pyNum residual(0): 0 (want 0 — documented divergence from detect.py's float form)
+ok pyNum residual(0): 0 (want 0 — documented divergence from detect.py's float form)
+ok pyNum residual(1): 1 (want 1 — documented divergence from detect.py's float form)
+ok pyNum residual(1000000000000000): 1000000000000000 (want 1000000000000000 — documented divergence from detect.py's float form)
+ok cmdKey(bash)
+ok cmdKey(read)
+ok cmdKey(edit)
+ok cmdKey(float 1e-5)
+ok cmdKey(int-valued float -> int form)
+ok cmdKey(escapes+nonASCII+surrogate)
+ok cmdKey(control char)
+ok r2-bound tlen=8001: fired=true (want true)
+ok r2-bound tlen=7999: fired=false (want false)
+ok r2-text49 tlen=8001 text=49: fired=true (want true)
+ok r2-text50 tlen=8001 text=50: fired=false (want false)
+ok r3-bound tlen=4001: fired=true (want true)
+ok r3-bound tlen=4000: fired=false (want false)
+ok r4-bound tlen=4001: fired=true (want true)
+ok r4-bound tlen=4000: fired=false (want false)
+ok r4-text49 tlen=4001 text=49: fired=true (want true)
+ok r4-text50 tlen=4001 text=50: fired=false (want false)
+ok r1-gate len=301 (5 identical tiles): fired=true (want true)
+ok r1-gate len=299 (no tiling at all): fired=false (want false)
+ok parity 69084ed1-sweep.jsonl
+ok parity c8194a23-degenerate.jsonl
+ok parity e8a0bdcc-clean.jsonl
+ok parity h3-deliberation.jsonl
+ok parity r4-only-b2696637.jsonl
+ok parity r5-multitoolcall-synthetic.jsonl
+ok parity r5-nopending-synthetic.jsonl
+ok parity r5-ratio-synthetic.jsonl
+ok parity r5-result-diff-synthetic.jsonl
+ok parity r5-run4-synthetic.jsonl
+ok parity r5-run5-synthetic.jsonl
+ok parity ws06-action-loop.jsonl
+ok parity synth: empty
+ok parity synth: garbage lines
+ok parity synth: orphan toolResult before any toolCall (ignored)
+ok parity synth: multi-toolCall turn (last call wins) + extra toolResults skipped
+ok parity synth: unconsumed pending cleared by next toolCall-free assistant
+ok parity synth: 5 identical pairs (R5 run=5) through fold
+SELFTEST: PASS

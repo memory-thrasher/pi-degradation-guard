@@ -1,0 +1,16 @@
+selftest: SELFTEST: PASS
+PASS 69084ed1-sweep.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': True, 'R2': True, 'R3': True, 'R4': True, 'R5': False})
+PASS c8194a23-degenerate.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': True, 'R2': True, 'R3': True, 'R4': True, 'R5': False})
+PASS e8a0bdcc-clean.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
+PASS h3-deliberation.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
+PASS r4-only-b2696637.jsonl (guard=DEGENERATE ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': True, 'R5': False})
+PASS r5-multitoolcall-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS r5-nopending-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS r5-ratio-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS r5-result-diff-synthetic.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
+PASS r5-run4-synthetic.jsonl (guard=CLEAN ref=CLEAN fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': False})
+PASS r5-run5-synthetic.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS ws06-action-loop.jsonl (guard=DEGENERATE ref=DEGENERATE fired={'R1': False, 'R2': False, 'R3': False, 'R4': False, 'R5': True})
+PASS manifest mapping (12 fixtures, verdicts match EXPECTED)
+
+DIFF-TEST: GREEN (12/12 fixtures + selftest)

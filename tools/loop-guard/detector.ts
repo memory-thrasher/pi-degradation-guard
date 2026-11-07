@@ -266,56 +266,19 @@ function mostCommonOne(units: string[]): { n: number; tile: string } | null {
   return best ? { n: best.n, tile: best.tile } : null;
 }
 
+// analyze() is the per-message projection of fold() — one code path for the
+// per-message rules, so batch and incremental cannot drift.
 function analyze(lines: string[]) {
-  const reps: Array<{ n: number; tile: string }> = [];
-  const stalls: number[] = [];
-  const aborts: number[] = [];
-  const burns: number[] = [];
-  let n_msg = 0,
-    n_tool = 0,
-    tmax = 0;
-  for (const line of lines) {
-    let d: any;
-    try {
-      d = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (d?.type !== "message") continue;
-    const m = d?.message ?? {};
-    if (m?.role !== "assistant") continue;
-    const c = m.content;
-    if (!Array.isArray(c)) continue;
-    n_msg++;
-    let has_tool = false;
-    let text = "";
-    let tlen = 0;
-    for (const x of c) {
-      const k = x?.type;
-      if (k === "toolCall") {
-        has_tool = true;
-        n_tool++;
-      } else if (k === "text") {
-        text += typeof x.text === "string" ? x.text : "";
-      } else if (k === "thinking") {
-        const t = typeof x.thinking === "string" ? x.thinking : "";
-        tlen += t.length;
-        if (t.length > tmax) tmax = t.length;
-        if (t.length > 300) {
-          const units: string[] = [];
-          for (let i = 0; i < t.length - 30; i += 30) units.push(t.slice(i, i + 30));
-          if (units.length) {
-            const w = mostCommonOne(units);
-            if (w && w.n >= 5) reps.push({ n: w.n, tile: w.tile.slice(0, 50) });
-          }
-        }
-      }
-    }
-    if (tlen > 8000 && !has_tool && text.length < 50) stalls.push(tlen);
-    if (m.stopReason === "aborted" && tlen > 4000 && !has_tool) aborts.push(tlen);
-    if (m.stopReason === "length" && tlen > 4000 && text.length < 50) burns.push(tlen);
-  }
-  return { reps, stalls, aborts, burns, n_msg, n_tool, tmax };
+  const s = fold(lines);
+  return {
+    reps: s.reps,
+    stalls: s.stalls,
+    aborts: s.aborts,
+    burns: s.burns,
+    n_msg: s.n_msg,
+    n_tool: s.n_tool,
+    tmax: s.tmax,
+  };
 }
 
 // ---------- action_loop (exact port) ----------
@@ -399,6 +362,206 @@ export function evaluate(lines: string[]): DetResult {
       burns: a.burns,
       loop_run,
       loop_cmd,
+    },
+  };
+}
+
+// ---------- incremental entry point (plan §3.3, pinned round 9 P1-F4) ----------
+//
+// The live extension must NOT re-run evaluate() over a growing whole-session
+// buffer every turn (O(n^2) over a 16h/240k lane; collides with A1.2's
+// zero-latency-perturbation acceptance). update() is the PURE per-turn
+// transition: msg = the assistant message of the turn that just ended
+// (event.message), results = its toolResult messages (event.toolResults).
+// msg = null handles a toolResult-only step (fold() uses this when replaying
+// a session file). DetState carries everything the batch path derives from
+// history: R5 pairing (pending/prev/run/best — the deque retains the last 16
+// items for post-mortem inspection; only prev/run/best are load-bearing for
+// the run computation, exactly as in detect.py) + the per-rule OR/max state.
+// Behavior identity with evaluate() is pinned by the parity selftest below
+// (stateResult(fold(lines)) deep-equals evaluate(lines) on every fixture).
+
+export interface DetState {
+  deque: Array<[string, string]>; // [cmdKey, resultText], newest last, capped at 16
+  pending: string | null; // last toolCall key awaiting its toolResult (detect.py pairing)
+  prev: [string, string] | null; // immediate predecessor item in the run
+  r5_run: number; // current run length
+  r5_best: number; // max run over the session (= evaluate stats.loop_run)
+  r5_bestCmd: string;
+  reps: Array<{ n: number; tile: string }>; // every R1 fire (analyze() parity)
+  stalls: number[]; // every R2 tlen
+  aborts: number[]; // every R3 tlen
+  burns: number[]; // every R4 tlen
+  n_msg: number;
+  n_tool: number;
+  tmax: number;
+}
+
+export function initialDetState(): DetState {
+  return {
+    deque: [],
+    pending: null,
+    prev: null,
+    r5_run: 0,
+    r5_best: 0,
+    r5_bestCmd: "",
+    reps: [],
+    stalls: [],
+    aborts: [],
+    burns: [],
+    n_msg: 0,
+    n_tool: 0,
+    tmax: 0,
+  };
+}
+
+// Per-message analysis shared by analyze() (batch) and update() (live) so the
+// two paths cannot drift. Returns null for messages the batch path does not
+// count (content not an array — analyze() skips them before n_msg++).
+function analyzeMessage(m: any): {
+  has_tool: boolean; n_tool: number; tlen: number; text: string;
+  reps: Array<{ n: number; tile: string }>; stall: number; abort: number; burn: number;
+} | null {
+  const c = m.content;
+  if (!Array.isArray(c)) return null;
+  let has_tool = false;
+  let n_tool = 0;
+  let text = "";
+  let tlen = 0;
+  const reps: Array<{ n: number; tile: string }> = [];
+  for (const x of c) {
+    const k = x?.type;
+    if (k === "toolCall") {
+      has_tool = true;
+      n_tool++;
+    } else if (k === "text") {
+      text += typeof x.text === "string" ? x.text : "";
+    } else if (k === "thinking") {
+      const t = typeof x.thinking === "string" ? x.thinking : "";
+      tlen += t.length;
+      if (t.length > 300) {
+        const units: string[] = [];
+        for (let i = 0; i < t.length - 30; i += 30) units.push(t.slice(i, i + 30));
+        if (units.length) {
+          const w = mostCommonOne(units);
+          if (w && w.n >= 5) reps.push({ n: w.n, tile: w.tile.slice(0, 50) });
+        }
+      }
+    }
+  }
+  return {
+    has_tool, n_tool, tlen, text,
+    reps,
+    stall: tlen > 8000 && !has_tool && text.length < 50 ? tlen : 0,
+    abort: m.stopReason === "aborted" && tlen > 4000 && !has_tool ? tlen : 0,
+    burn: m.stopReason === "length" && tlen > 4000 && text.length < 50 ? tlen : 0,
+  };
+}
+
+export function update(prevState: DetState, msg: any, results: any[] = []): DetState {
+  const s: DetState = {
+    ...prevState,
+    deque: prevState.deque.slice(),
+    reps: prevState.reps.slice(),
+    stalls: prevState.stalls.slice(),
+    aborts: prevState.aborts.slice(),
+    burns: prevState.burns.slice(),
+  };
+  if (msg !== null && msg !== undefined) {
+    const a = analyzeMessage(msg);
+    if (a) {
+      s.n_msg++;
+      s.n_tool += a.n_tool;
+      if (a.tlen > s.tmax) s.tmax = a.tlen;
+      for (const r of a.reps) s.reps.push(r);
+      if (a.stall) s.stalls.push(a.stall);
+      if (a.abort) s.aborts.push(a.abort);
+      if (a.burn) s.burns.push(a.burn);
+    }
+    // pending = the LAST toolCall's key, or null if no toolCall (which also
+    // clears any unconsumed pending) — exact detect.py actionLoop mechanics.
+    let key: string | null = null;
+    const c = msg && Array.isArray(msg.content) ? msg.content : [];
+    for (const x of c) {
+      if (x && typeof x === "object" && x.type === "toolCall") key = cmdKey(x.name ?? "", x.arguments);
+    }
+    s.pending = key;
+  }
+  for (const rmsg of results) {
+    if (rmsg === null || rmsg === undefined) continue;
+    if (rmsg?.role !== "toolResult") continue;
+    if (s.pending !== null) {
+      let txt = "";
+      const c = Array.isArray(rmsg.content) ? rmsg.content : [];
+      for (const x of c) {
+        if (x && typeof x === "object") txt += typeof x.text === "string" ? x.text : "";
+      }
+      const item: [string, string] = [s.pending, txt];
+      // run extends only on: non-empty result, byte-identical to prev result,
+      // cmd-key ratio >= 0.85 vs prev — the EXACT detect.py condition order.
+      if (s.prev !== null && txt !== "" && txt === s.prev[1] && seqRatio(s.prev[0], item[0]) >= 0.85) {
+        s.r5_run += 1;
+      } else {
+        s.r5_run = 1;
+      }
+      s.prev = item;
+      if (s.r5_run > s.r5_best) {
+        s.r5_best = s.r5_run;
+        s.r5_bestCmd = item[0];
+      }
+      s.deque.push(item);
+      if (s.deque.length > 16) s.deque.shift();
+      s.pending = null;
+    }
+    // extra toolResults in the same turn are SKIPPED; a toolResult before any
+    // toolCall is ignored — same as detect.py.
+  }
+  return s;
+}
+
+// Replay a session file through update() — the fold of the pinned unit test:
+// fold(update, sessionLines) === evaluate(sessionLines).
+export function fold(lines: string[]): DetState {
+  let s = initialDetState();
+  for (const line of lines) {
+    let d: any;
+    try {
+      d = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (d?.type !== "message") continue;
+    const m = d?.message ?? {};
+    if (m?.role === "assistant") s = update(s, m, []);
+    else if (m?.role === "toolResult") s = update(s, null, [m]);
+  }
+  return s;
+}
+
+export function stateResult(s: DetState): DetResult {
+  const fired = {
+    R1: s.reps.length > 0,
+    R2: s.stalls.length > 0,
+    R3: s.aborts.length > 0,
+    R4: s.burns.length > 0,
+    R5: s.r5_best >= 5,
+  };
+  const detectPyVerdict: "CLEAN" | "DEGENERATE" = fired.R1 || fired.R2 || fired.R5 ? "DEGENERATE" : "CLEAN";
+  const verdict: "CLEAN" | "DEGENERATE" = fired.R1 || fired.R2 || fired.R4 || fired.R5 ? "DEGENERATE" : "CLEAN";
+  return {
+    verdict,
+    detectPyVerdict,
+    fired,
+    stats: {
+      n_msg: s.n_msg,
+      n_tool: s.n_tool,
+      tmax: s.tmax,
+      reps: s.reps,
+      stalls: s.stalls,
+      aborts: s.aborts,
+      burns: s.burns,
+      loop_run: s.r5_best,
+      loop_cmd: s.r5_bestCmd,
     },
   };
 }
@@ -545,6 +708,78 @@ function selfTest(): number {
   chkRule("r1-gate len=301 (5 identical tiles)", ev(thinkLine(pat301)).R1, true);
   chkRule("r1-gate len=299 (no tiling at all)", ev(thinkLine(pat301.slice(0, 299))).R1, false);
 
+  // ---- §3.3 parity: stateResult(fold(lines)) === evaluate(lines) — the
+  // pinned unit test (round 9 P1-F4) closing the live-vs-file parity gap.
+  // Runs on EVERY fixture plus inline synthetic edge cases, so it is green
+  // only if the incremental transition is behavior-identical to the batch.
+  {
+    const dir = pathMod.dirname(fileURLToPath(import.meta.url));
+    let files: string[] = [];
+    try {
+      files = fs.readdirSync(pathMod.join(dir, "fixtures")).filter((f) => f.endsWith(".jsonl")).sort();
+    } catch {}
+    if (files.length === 0) {
+      bad++;
+      console.log("FAIL parity: no fixtures found next to detector.ts");
+    }
+    for (const f of files) {
+      const lines = fs.readFileSync(pathMod.join(dir, "fixtures", f), "utf8").split("\n");
+      const batch = evaluate(lines);
+      const incr = stateResult(fold(lines));
+      const same = JSON.stringify(batch) === JSON.stringify(incr);
+      if (!same) bad++;
+      console.log(`${same ? "ok" : "FAIL"} parity ${f}${same ? "" : "\n  batch=" + JSON.stringify(batch) + "\n  incr =" + JSON.stringify(incr)}`);
+    }
+    const mk = (content: any[], stopReason = "stop") =>
+      JSON.stringify({ type: "message", message: { role: "assistant", stopReason, content } });
+    const tr = (text: string) =>
+      JSON.stringify({ type: "message", message: { role: "toolResult", content: [{ type: "text", text }] } });
+    const synth: Array<[string, string[]]> = [
+      ["empty", []],
+      ["garbage lines", ["not json", "{broken", ""]],
+      [
+        "orphan toolResult before any toolCall (ignored)",
+        [tr("orphan"), mk([{ type: "text", text: "hi" }]), tr("still orphan")],
+      ],
+      [
+        "multi-toolCall turn (last call wins) + extra toolResults skipped",
+        [
+          mk(
+            [{ type: "toolCall", name: "bash", arguments: { command: "echo alpha" } }, { type: "toolCall", name: "bash", arguments: { command: "echo beta" } }],
+            "toolResults",
+          ),
+          tr("result-a"),
+          tr("result-b"),
+        ],
+      ],
+      [
+        "unconsumed pending cleared by next toolCall-free assistant",
+        [
+          mk([{ type: "toolCall", name: "bash", arguments: { command: "echo one" } }], "toolResults"),
+          mk([{ type: "text", text: "no tool this turn" }]),
+          tr("orphan after clear"),
+        ],
+      ],
+      [
+        "5 identical pairs (R5 run=5) through fold",
+        Array.from(
+          { length: 5 },
+          () => [
+            mk([{ type: "toolCall", name: "bash", arguments: { command: "echo same pair" } }], "toolResults"),
+            tr("same result"),
+          ],
+        ).flat(),
+      ],
+    ];
+    for (const [label, lines] of synth) {
+      const batch = evaluate(lines);
+      const incr = stateResult(fold(lines));
+      const same = JSON.stringify(batch) === JSON.stringify(incr);
+      if (!same) bad++;
+      console.log(`${same ? "ok" : "FAIL"} parity synth: ${label}${same ? "" : "\n  batch=" + JSON.stringify(batch) + "\n  incr =" + JSON.stringify(incr)}`);
+    }
+  }
+
   console.log(bad === 0 ? "SELFTEST: PASS" : `SELFTEST: ${bad} FAILURES`);
   return bad === 0 ? 0 : 1;
 }
@@ -552,6 +787,7 @@ function selfTest(): number {
 // ---------- CLI ----------
 
 import * as fs from "node:fs";
+import * as pathMod from "node:path";
 import { resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
