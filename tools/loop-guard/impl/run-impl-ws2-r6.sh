@@ -20,7 +20,7 @@ AUDIT=/home/sid/.local/share/agent-tools/audit-run
 RD=/home/sid/.local/share/agent-audit/pi/round-impl-ws2-r6
 CFG=/home/sid/projects/pi/tools/loop-guard/audit/pi-cfg
 BASE=e29ef9f
-HEAD=963c997fd906e990cd94e868875c5c28d1f9b43e7bd92a8f50c0e0afaa89db111f0618b04
+HEAD=963c997
 Q4=llama.cpp/Qwen3.8-27B-Q4_K_M
 GEMMA=llama.cpp/gemma-4-26B-A4B-it-UD-Q6_K
 
