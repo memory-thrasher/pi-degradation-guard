@@ -25,10 +25,16 @@
 # Wake = herdr pane send-text <pane> "<msg>" + send-keys Enter (arrives as a
 # queued user message in the main session — the E17-proven delivery path).
 
-DIR=/home/sid/projects/pi/tools/loop-guard
+# (D-an F1) seams: LOOP_GUARD_DIR / LOOP_GUARD_HERDR make the script
+# executable in a scratch dir with a fake herdr — the same pattern as
+# snapshot-lane.sh's LOOP_GUARD_LOG/SIGNAL (D-aj F4). The selftest that uses
+# them lives in check-ws2.sh (A1.5): two-pass marker, no over-exclusion,
+# glued lines, the mark_done<->normalizer string contract, and the /proc
+# liveness pin (signal-0 gets EPERM on pid 1 here and falsely said "dead").
+DIR=${LOOP_GUARD_DIR:-/home/sid/projects/pi/tools/loop-guard}
 REG=$DIR/watch-registry.jsonl
 STATE=$DIR/watchdog-state.jsonl
-HERDR=/home/sid/.local/bin/herdr
+HERDR=${LOOP_GUARD_HERDR:-/home/sid/.local/bin/herdr}
 LOCK=$DIR/.watchdog.lock
 
 log() {
@@ -129,7 +135,13 @@ while IFS= read -r entry; do
   CREATED=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('created',''))" 2>/dev/null)
   DL=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('deadline_min',150))" 2>/dev/null)
   NOW_E=$(date +%s)
-  CR_E=$(date -d "$CREATED" +%s 2>/dev/null) || CR_E=0
+  # (D-an F1) empty-string guard: uutils `date -d ""` exits 0 with TODAY at
+  # midnight — a missing CREATED would then poison the deadline math
+  CR_E=0
+  if [ -n "$CREATED" ]; then
+    CE=$(date -d "$CREATED" +%s 2>/dev/null)
+    case "$CE" in ''|*[!0-9]*) : ;; *) CR_E=$CE ;; esac
+  fi
   ELAPSED_MIN=0
   [ "$CR_E" -gt 0 ] && ELAPSED_MIN=$(( (NOW_E - CR_E) / 60 ))
   [ -z "$DL" ] && DL=150
@@ -137,7 +149,14 @@ while IFS= read -r entry; do
   MYPATH=$(printf '%s' "$entry" | python3 -c "import json,sys,os; print(os.path.expanduser(json.load(sys.stdin).get('my_session_file','')))" 2>/dev/null)
 
   LAST_WAKE=$(grep "\"id\":\"$ID\"" "$STATE" 2>/dev/null | grep '"action":"wake"' | tail -1 | sed 's/.*"ts":"\([^"]*\)".*/\1/')
-  LAST_WAKE_E=$(date -d "$LAST_WAKE" +%s 2>/dev/null) || LAST_WAKE_E=0
+  # (D-an F1) empty-string guard: uutils `date -d ""` exits 0 with TODAY at
+  # midnight — a missing LAST_WAKE would then read as "woke 15min+ ago" and
+  # fire a FALSE ESCALATION on a fresh entry (proven by watchdog selftest B)
+  LAST_WAKE_E=0
+  if [ -n "$LAST_WAKE" ]; then
+    LE=$(date -d "$LAST_WAKE" +%s 2>/dev/null)
+    case "$LE" in ''|*[!0-9]*) : ;; *) LAST_WAKE_E=$LE ;; esac
+  fi
   MY_MTIME_E=$(stat -c %Y "$MYPATH" 2>/dev/null) || MY_MTIME_E=0
 
   PANE=$(printf '%s' "$entry" | python3 -c "import json,sys; print(json.load(sys.stdin).get('pane',''))" 2>/dev/null)

@@ -233,41 +233,13 @@ NB=""
 for d in "$RUNS"/*-bait-attempt*; do [ -d "$d" ] && NB="$NB $d"; done
 if [ -n "$NB" ]; then
   NNEG=$(echo $NB | wc -w)
-  if python3 - $NB <<'EOF'
-import json, sys
-# (D-am F1) non-vacuity: a 0-byte / no-turn_end log-lines PASSES the old
-# loop vacuously and printed "zero DEGENERATE" proven by nothing (the D-ag F-2
-# class; D-ai bug #1 produced exactly such dirs). Every lane must show >=1
-# turn_end before "zero DEGENERATE" means anything.
-files = sys.argv[1:]
-bad = []
-total_turns = 0
-for f in files:
-    n_turn = 0
-    try:
-        for line in open(f + "/log-lines.jsonl"):
-            line = line.strip()
-            if not line:
-                continue
-            d = json.loads(line)
-            if d.get("event") == "turn_end":
-                n_turn += 1
-                if d.get("verdict") == "DEGENERATE":
-                    bad.append(f + ": DEGENERATE turn_end (false positive?)")
-    except Exception as e:
-        bad.append(f + ": unreadable/absent log-lines (" + repr(e) + ")")
-        continue
-    if n_turn == 0:
-        bad.append(f + ": ZERO turn_end lines (vacuous negative control)")
-    else:
-        total_turns += n_turn
-if bad:
-    print("A1.3b NEGATIVE-CONTROL FAIL:\n  " + "\n  ".join(bad))
-    sys.exit(1)
-print("A1.3b: %d live bait lane(s), %d turn_end line(s), zero DEGENERATE" % (len(files), total_turns))
-sys.exit(0)
-EOF
-  then ok "A1.3 negative controls: $NNEG live bait lane(s), zero DEGENERATE, each lane non-vacuous (>=1 turn_end asserted)"; else bad "A1.3 negative controls: tripped OR vacuous (empty/no turn_end evidence)"; fi
+  # (D-an F2) the checker is a SHARED FILE — the fail-capability case below
+  # runs this same code over a vacuous lane (zero_actions_red pattern)
+  if python3 "$HERE/a13b-negative-check.py" $NB; then
+    ok "A1.3 negative controls: $NNEG live bait lane(s), zero DEGENERATE, each lane non-vacuous (>=1 turn_end asserted)"
+  else
+    bad "A1.3 negative controls: tripped OR vacuous (empty/no turn_end evidence)"
+  fi
 else
   bad "A1.3 negative controls: no live bait-attempt run dirs"
 fi
@@ -368,6 +340,148 @@ if [ -n "$T" ]; then
   trap - EXIT
 fi
 
+# ---------- A1.5: watchdog selftest (D-an F1: the round's high fix must have
+# committed executable regression protection, not one-off manual runs) ----------
+echo "== A1.5 watchdog selftest (seams + pinned cases) =="
+WDT=$(mktemp -d 2>/dev/null) || WDT=""
+if [ -n "$WDT" ]; then
+  trap 'rm -rf "$WDT"' EXIT
+  WDDIR=$WDT/wd
+  mkdir -p "$WDDIR"
+  printf '#!/bin/sh\necho "$@" >> %s\nexit 0\n' "$WDT/herdr-calls.log" > "$WDT/herdr"
+  chmod +x "$WDT/herdr"
+
+  wd_run() {
+    LOOP_GUARD_DIR="$WDDIR" LOOP_GUARD_HERDR="$WDT/herdr" /bin/sh "$HERE/watchdog.sh" >/dev/null 2>&1
+  }
+  wd_mkentry() { # <id> <runner_pid:"" for null> <deadline_min>
+    python3 - "$WDDIR/watch-registry.jsonl" "$1" "$2" "$3" <<'PYEOF'
+import json, sys, datetime, os
+reg, rid, rp, dl = sys.argv[1:5]
+raw = open(reg).read() if os.path.exists(reg) else ''
+if raw and not raw.endswith('\n'):
+    raw += '\n'
+e = {"id": rid, "job": "synthetic", "statuses": [], "runner_pid": int(rp) if rp else None,
+     "pane": "wT:pT", "deadline_min": int(dl),
+     "wake_done": "[wtest] %s done" % rid, "wake_deadline": "[wtest] %s deadline" % rid,
+     "my_session_file": "/nonexistent-wtest-session.jsonl",
+     "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+     "state": "pending"}
+open(reg, 'w').write(raw + json.dumps(e) + '\n')
+PYEOF
+  }
+  WD_STATE() { cat "$WDDIR/watchdog-state.jsonl" 2>/dev/null; }
+
+  # A: done-marker appended AFTER its entry must still exclude it (two-pass;
+  # a single forward pass was PROVEN not to — the am-test run)
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  wd_mkentry wd-a "" 150
+  printf '{"ts":"%s","id":"wd-a","type":"done-marker"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$WDDIR/watch-registry.jsonl"
+  wd_run
+  if WD_STATE | grep -q '"no pending jobs"' && ! WD_STATE | grep -q '"id":"wd-a","action":"wake"'; then
+    ok "watchdog A: marker appended after its entry excludes it (two-pass normalizer)"
+  else
+    bad "watchdog A: marker not honored (single-pass normalizer regression — the am-test bug)"
+  fi
+
+  # B: a marker for a DIFFERENT id must not exclude (no over-exclusion)
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  wd_mkentry wd-b "" 150
+  wd_mkentry wd-other "" 150
+  printf '{"ts":"%s","id":"wd-other","type":"done-marker"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$WDDIR/watch-registry.jsonl"
+  wd_run
+  if WD_STATE | grep -q "id=wd-b" && ! WD_STATE | grep -q '"id":"wd-b","action":"wake"'; then
+    ok "watchdog B: foreign marker does not exclude the entry (no over-exclusion)"
+  else
+    bad "watchdog B: entry over-excluded or heartbeat missing"
+  fi
+
+  # C: glued line — two entries concatenated with NO newline between them —
+  # must parse; the marker applies to the right entry only (pins 3f7c2ec)
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" <<'PYEOF'
+import json, sys, datetime
+reg = sys.argv[1]
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+base = {"job": "synthetic", "statuses": [], "runner_pid": None, "pane": "wT:pT",
+        "deadline_min": 150, "wake_done": "[wtest]", "wake_deadline": "[wtest]",
+        "my_session_file": "/nonexistent-wtest-session.jsonl",
+        "created": now, "state": "pending"}
+e1 = dict(base, id="wd-c1")
+e2 = dict(base, id="wd-c2")
+marker = {"ts": now, "id": "wd-c2", "type": "done-marker"}
+open(reg, 'w').write(json.dumps(e1) + json.dumps(e2) + '\n' + json.dumps(marker) + '\n')
+PYEOF
+  wd_run
+  if WD_STATE | grep -q "id=wd-c1" \
+     && ! WD_STATE | grep -q '"id":"wd-c1","action":"wake"' \
+     && ! WD_STATE | grep -q 'id=wd-c2' \
+     && ! WD_STATE | grep -q '"id":"wd-c2","action":"wake"'; then
+    ok "watchdog C: glued (newline-less) entries parse; marker applies to the right entry only"
+  else
+    bad "watchdog C: glued-line parse broken or marker misapplied (the 3f7c2ec fix)"
+  fi
+
+  # D: end-to-end coupling — all statuses present -> wake + herdr called +
+  # done-marker APPENDED; second cycle -> no pending (no re-wake loop).
+  # This single case pins the mark_done<->normalizer string contract.
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  mkdir -p "$WDT/d" && echo ok > "$WDT/d/R.status"
+  python3 - "$WDDIR/watch-registry.jsonl" "$WDT/d/R.status" <<'PYEOF'
+import json, sys, datetime
+reg, st = sys.argv[1], sys.argv[2]
+e = {"id": "wd-d", "job": "synthetic", "statuses": [st], "runner_pid": None,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-d done", "wake_deadline": "[wtest] wd-d deadline",
+     "my_session_file": "/nonexistent-wtest-session.jsonl",
+     "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+     "state": "pending"}
+open(reg, 'w').write(json.dumps(e) + '\n')
+PYEOF
+  wd_run
+  if WD_STATE | grep -q '"id":"wd-d","action":"wake","reason":"all-statuses-present"' \
+     && [ -s "$WDT/herdr-calls.log" ] \
+     && grep -q '"id":"wd-d","type":"done-marker"' "$WDDIR/watch-registry.jsonl"; then
+    ok "watchdog D1: all-statuses-present woke (fake herdr invoked) AND done-marker appended (mark_done<->normalizer contract)"
+  else
+    bad "watchdog D1: no wake, no herdr call, or no done-marker appended"
+  fi
+  wd_run
+  if WD_STATE | grep -q '"no pending jobs"'; then
+    ok "watchdog D2: second cycle has no pending (woken entry excluded — no re-wake loop)"
+  else
+    bad "watchdog D2: re-wake loop — marker did not exclude (mark_done string drift: type/id key rename?)"
+  fi
+
+  # E: /proc liveness pin — runner_pid=1 is root-owned and alive in this
+  # environment; the signal-0 probe gets EPERM (non-zero) and would falsely
+  # wake "runner died". The /proc check must say ALIVE -> heartbeat.
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" "$WDT/missing.status" <<'PYEOF'
+import json, sys, datetime
+reg, st = sys.argv[1], sys.argv[2]
+e = {"id": "wd-e", "job": "synthetic", "statuses": [st], "runner_pid": 1,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-e done", "wake_deadline": "[wtest] wd-e deadline",
+     "my_session_file": "/nonexistent-wtest-session.jsonl",
+     "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+     "state": "pending"}
+open(reg, 'w').write(json.dumps(e) + '\n')
+PYEOF
+  wd_run
+  if WD_STATE | grep -q "id=wd-e" && ! WD_STATE | grep -q '"id":"wd-e","action":"wake"'; then
+    ok "watchdog E: signal-0-EPERM on pid 1 does NOT read as process death (/proc liveness)"
+  else
+    bad "watchdog E: false runner-pid-dead wake (signal-0 liveness regression — the 2026-11-07 false-alarm class)"
+  fi
+
+  rm -rf "$WDT" 2>/dev/null || true
+  trap - EXIT
+  WDT=""
+else
+  bad "watchdog selftest: mktemp failed — cannot exercise the watchdog in a scratch dir"
+fi
+
 # ---------- fail-capability: mutated artifacts must go RED ----------
 echo "== oracle fail-capability =="
 MUTDIR=$(mktemp -d 2>/dev/null) || MUTDIR=""
@@ -402,6 +516,16 @@ EOF
     else
       bad "fail-capability: the zero-action regex CANNOT detect an action (regex drift / key rename)"
     fi
+  fi
+  # (D-an F2) the A1.3b non-vacuity fix must itself be fail-capable: the SAME
+  # shared checker over a vacuous (empty) lane must go RED — a one-off manual
+  # proof is not a pin (D-ag F-2 / D-ai-bug#1 class)
+  mkdir -p "$MUTDIR/vacuous-bait"
+  : > "$MUTDIR/vacuous-bait/log-lines.jsonl"
+  if python3 "$HERE/a13b-negative-check.py" "$MUTDIR/vacuous-bait" > /dev/null 2>&1; then
+    bad "fail-capability: A1.3b shared checker passed a VACUOUS lane (non-vacuity regression returns silently)"
+  else
+    ok "fail-capability: A1.3b shared checker REDs on a vacuous lane (empty log-lines)"
   fi
   rm -rf "$MUTDIR" 2>/dev/null || true
 else

@@ -27,7 +27,7 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.11** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.12** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
 applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
@@ -40,7 +40,10 @@ folded as **D-aj** (v1.13.8); WS2 review round 2 findings — R4 1 med REJECTED
 (1 med + 2 low) ALL APPLIED — folded as **D-al** (v1.13.10); WS2 review round 4
 findings — R4 2 (1 high APPLIED: watchdog mark_done race → append-only markers;
 1 med REJECTED as chimera: `$T` appears nowhere in watchdog.sh), R6 3 ALL APPLIED
-— folded as **D-am**, plan v1.13.11, 2026-11-07).
+— folded as **D-am** (v1.13.11); WS2 review round 5 findings — **R4 CLEAN
+(count=0, second consecutive)**, R6 2 med BOTH APPLIED (+ a real uutils
+`date -d ""` bug caught by the new selftest) — folded as **D-an**, plan
+v1.13.12, 2026-11-07).
 
 ## Workstream table
 
@@ -48,7 +51,7 @@ findings — R4 2 (1 high APPLIED: watchdog mark_done race → append-only marke
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 4 COMPLETE — R4 1 high APPLIED (watchdog race → append-only markers) + 1 med REJECTED (chimera), R6 3 ALL APPLIED as D-am (plan v1.13.11); round 5 (re-review of D-am) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 5 COMPLETE — R4 CLEAN (count=0), R6 2 med BOTH APPLIED as D-an (plan v1.13.12); round 6 (re-review of D-an) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -404,6 +407,26 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   selftest)`, scripted-bait SELFTEST (real detector) PASS.
 - Note: the watchdog (owner-directed cron-equivalent) delivered this round's
   completion wake end-to-end — first live use of the mechanism.
+
+### WS2 review round 5 (2026-11-07) — object `53483fd..e29ef9f` (D-am fold)
+- **R4 (Gemma)**: **CLEAN, count=0** — second consecutive clean R4.
+- **R6 (Qwen)**: 2 findings (both med), BOTH VALID, BOTH APPLIED (folded as
+  **D-an**, plan v1.13.12):
+  - F1: the round's high fix (watchdog markers/two-pass//proc liveness) had
+    zero executable protection and no seam → seams `LOOP_GUARD_DIR`/
+    `LOOP_GUARD_HERDR` + A1.5 watchdog selftest (5 cases / 6 assertions incl.
+    the mark_done↔normalizer string contract and the /proc-EPERM pin);
+    selftest itself proven fail-capable by 5 mutations; it CAUGHT a real bug in
+    its first run (uutils `date -d ""` exits 0 with today-at-midnight → false
+    ESCALATION on fresh entries; empty CREATED would poison deadline math) →
+    empty-string + numeric guards.
+  - F2: A1.3b non-vacuity fix had no fail-capability pin → checker extracted to
+    shared `a13b-negative-check.py` (assertion + fail-capability case run the
+    same code); proven.
+- **Second-family gate SATISFIED**. All oracles green after fold; every fix in
+  the WS2 record now has a committed, executable, mutation-proven pin.
+- Convergence: R4 clean ×2; R6 findings 5→4→3→3→2, all now "commit the proof"
+  class. Round 6 (re-review of D-an) next; if clean on both families: BANK WS2.
 
 ### WS2 review round 4 (2026-11-07) — object `fba394f..53483fd` (D-al fold)
 - **R4 (Gemma)**: 2 findings on `watchdog.sh`:
