@@ -59,7 +59,7 @@ interception got an exact-baked-epoch self-assertion + passthrough drift pin)
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 8 COMPLETE — R4 CLEAN (count=0), R6 1 med APPLIED as D-aq (plan v1.13.15); round 9 (re-review of D-aq) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **BANKED (2026-11-07, bank commit below; plan v1.13.15).** Review rounds 1–9 complete: R6 findings 5→4→3→3→2→1→2→1→**0**, R4 clean in rounds 3, 5, 6, 8, 9 (rounds 4 and 7 had watchdog/runner findings, adjudicated: 1 high applied, 1 chimera rejected, 1 chimera rejected). Folds: D-aj, D-ak, D-al, D-am, D-an, D-ao, D-ap, D-aq. Round 9 = first double-clean (both families count=0; R6: "no medium-or-above coverage seam left open"). Pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; A1.5 watchdog selftest (10 cases + shim self-checks, all mutation-proven); decision rule 7 vectors; snapshotter 3 cases; dual fail-capability mutations; secret-scan 0/167. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -471,6 +471,27 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
 - **Second-family gate SATISFIED**. All oracles green after fold; A1.5 now
   10 cases / 12 assertions. Convergence: R6 findings 5→4→3→3→2→1→2 (the two
   new ones are the *protective directions* of the guards — deeper, not wider).
+### WS2 BANKED (2026-11-07) — after round 9 double-clean
+- **Round 9 (re-review of D-aq): R4 CLEAN, R6 CLEAN — count=0 on both families**
+  (first double-clean of the series; R6 verified the shim pins both directions
+  independently and found no medium-or-above seam left open by the diff).
+- Bank-point verification (all green, run immediately before the bank commit):
+  `A1-ORACLE: GREEN` (incl. A1.5 watchdog 10 cases + shim self-checks +
+  fail-capability), `PROBE-ARTIFACTS: GREEN`, `DIFF-TEST: GREEN (13/13 +
+  selftest)`, `DECISION-SELFTEST: GREEN (7 vectors)`, secret-scan 0/167.
+- **Series summary**: 9 review rounds; R6 findings 5→4→3→3→2→1→2→1→0;
+  folds D-aj (r1), D-ak (r2), D-al (r3), D-am (r4), D-an (r5), D-ao (r6),
+  D-ap (r7), D-aq (r8); rejections: r1 R4 (misattributed reference semantics),
+  r2 R4 (tlen semantics), r4 R4 (chimera: undefined var), r7 R4 (chimera:
+  hypothetical correctness). Meta-class progression: product bugs → unwired
+  proofs → vacuous assertions → guard protective directions → test-infra
+  self-assertion (exhausted at D-aq).
+- **Pre-flip checklist (owner action pending)**: remove the `report-only` test
+  marker (`/home/sid/.pi/agent/extensions/loop-guard/report-only`) before the
+  product flip; `degradation_watch` stays "off" until the owner flips it.
+- **Next product work**: WS3 (nudge/abort action path) per `impl/WS3-BRIEF.md` —
+  opens on this bank.
+
 ### WS2 review round 8 (2026-11-07) — object `fe022ca..5f894a4` (D-ap fold)
 - **R4 (Gemma)**: **CLEAN, count=0** (back to clean after the round-7 chimera).
 - **R6 (Qwen)**: 1 finding (med), VALID, APPLIED (folded as **D-aq**, plan
