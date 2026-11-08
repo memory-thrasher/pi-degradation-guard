@@ -475,6 +475,57 @@ PYEOF
     bad "watchdog E: false runner-pid-dead wake (signal-0 liveness regression — the 2026-11-07 false-alarm class)"
   fi
 
+  # F: deadline branch — the D-an CREATED/CR_E math (empty-string guard +
+  # /60) must have a case where ELAPSED is nonzero. created = now-200min,
+  # deadline 150 -> deadline-exceeded wake + herdr call.
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" <<'PYEOF'
+import json, sys, datetime
+reg = sys.argv[1]
+old = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+e = {"id": "wd-f", "job": "synthetic", "statuses": [], "runner_pid": None,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-f done", "wake_deadline": "[wtest] wd-f deadline",
+     "my_session_file": "/nonexistent-wtest-session.jsonl",
+     "created": old, "state": "pending"}
+open(reg, 'w').write(json.dumps(e) + '\n')
+PYEOF
+  wd_run
+  if WD_STATE | grep -q '"reason":"deadline-exceeded-' && [ -s "$WDT/herdr-calls.log" ]; then
+    ok "watchdog F: deadline-exceeded wakes with elapsed>deadline (CR_E/ELAPSED math incl. the D-an CREATED guard)"
+  else
+    bad "watchdog F: deadline branch dead (CR_E guard / /60 math / branch condition regression)"
+  fi
+
+  # G: escalation branch — the D-an LAST_WAKE fix lives HERE. A prior wake
+  # 30min ago + real session file untouched for 40min -> ESCALATION wake.
+  # (Implementation trap, hit by the reviewer: the seeded line must use the
+  # no-space "id":"wd-g" form the watchdog greps for.)
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" "$WDT/session-wd-g.jsonl" <<'PYEOF'
+import json, sys, datetime, os
+reg, sess = sys.argv[1], sys.argv[2]
+now = datetime.datetime.now(datetime.timezone.utc)
+old = (now - datetime.timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M:%SZ")
+e = {"id": "wd-g", "job": "synthetic", "statuses": [], "runner_pid": None,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-g done", "wake_deadline": "[wtest] wd-g deadline",
+     "my_session_file": sess,
+     "created": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "pending"}
+open(reg, 'w').write(json.dumps(e) + '\n')
+open(sess, 'w').write('{}')
+_t = int((now - datetime.timedelta(minutes=40)).timestamp())
+os.utime(sess, (_t, _t))
+PYEOF
+  OLDWAKE=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=30)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
+  printf '{"ts":"%s","id":"wd-g","action":"wake","reason":"all-statuses-present"}\n' "$OLDWAKE" > "$WDDIR/watchdog-state.jsonl"
+  wd_run
+  if WD_STATE | grep -q '"reason":"ESCALATION-wake-ignored-15min"' && [ -s "$WDT/herdr-calls.log" ]; then
+    ok "watchdog G: ignored-wake ESCALATION fires (30min-old wake + session mtime older than the wake — the LAST_WAKE path incl. sed anchor, 900s threshold, mtime comparison)"
+  else
+    bad "watchdog G: ESCALATION branch dead (sed anchor / 900s threshold / mtime-comparison / LAST_WAKE guard regression — the safety net is silent)"
+  fi
+
   rm -rf "$WDT" 2>/dev/null || true
   trap - EXIT
   WDT=""
