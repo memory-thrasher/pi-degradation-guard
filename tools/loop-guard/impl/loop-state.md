@@ -427,6 +427,14 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   the WS2 record now has a committed, executable, mutation-proven pin.
 - Convergence: R4 clean ×2; R6 findings 5→4→3→3→2, all now "commit the proof"
   class. Round 6 (re-review of D-an) next; if clean on both families: BANK WS2.
+- **Incident (round 6 first launch, 2026-11-07)**: worktree prep FATAL'd —
+  "invalid reference" on the runner's HEAD. Root cause: the r5→r6 sed stripped
+  only the 7-char prefix `HEAD=e29ef9f` of the 40-char hash, leaving the 33-char
+  tail behind; the subsequent replacement concatenated the new hash onto that
+  tail (73-char monster, `git cat-file` rejected). All other runners use
+  7-char abbreviations (unaffected); r5 had been fixed earlier with the `.*`-form
+  sed. Fixed (`HEAD=963c997`, commit `f2aad76`), the failed round dir archived
+  as `round-impl-ws2-r6-failed-worktree-prep`, relaunched clean.
 
 ### WS2 review round 4 (2026-11-07) — object `fba394f..53483fd` (D-al fold)
 - **R4 (Gemma)**: 2 findings on `watchdog.sh`:
