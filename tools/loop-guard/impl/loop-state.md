@@ -27,7 +27,7 @@ next-round verification as adversarial as the original review).
 > so I strongly believe that same action is achievable in code from the extension,
 > too." (Confirmed in installed source — E16; confirmed live — E17.)
 
-Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.13** (audit-
+Plan of record: `plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md` **v1.13.14** (audit-
 terminated; post-audit owner folds D-x/D-y/D-z/D-aa applied; WS0 probe evidence
 E17 + D-ac folded as v1.13.2; implementation review folds D-ad/D-af/D-ae/D-ag
 applied — Wave 0 BANKED 2026-11-06; WS2 A1.3 bait redesign + snapshotter/
@@ -45,7 +45,11 @@ findings — R4 2 (1 high APPLIED: watchdog mark_done race → append-only marke
 `date -d ""` bug caught by the new selftest) — folded as **D-an** (v1.13.12);
 WS2 review round 6 findings — **R4 CLEAN (count=0, third consecutive)**, R6 1
 med APPLIED (deadline + escalation branches got unconditional positive cases,
-mutation-proven) — folded as **D-ao**, plan v1.13.13, 2026-11-07).
+mutation-proven) — folded as **D-ao** (v1.13.13); WS2 review round 7 findings —
+R4 1 med REJECTED (chimera: no created-vs-wake comparison exists in the code),
+R6 2 med BOTH APPLIED (CREATED guard's protective direction + fixed-clock date
+shim; LAST_WAKE newest-wins pinned) — folded as **D-ap**, plan v1.13.14,
+2026-11-07).
 
 ## Workstream table
 
@@ -53,7 +57,7 @@ mutation-proven) — folded as **D-ao**, plan v1.13.13, 2026-11-07).
 |---|---|---|---|---|---|---|
 | WS0 | probe-events | 0 | `impl/WS0-BRIEF.md` | `PROBE-RESULTS.md` (items a–f answered) + `check-probe-artifacts.sh` (executable oracle, incl. deterministic selftest + fail-capability) | **PROBE COMPLETE (runs 2–5; all items answered; E17 + D-ac folded as v1.13.2)** — review rounds 1+2 findings adjudicated + applied (D-ae, D-ag: oracle env-independent, vacuous (d) fixed, negative invariants, deterministic state-machine selftest, oracle fail-capability). **Second-family gate SATISFIED (round 2: R4 ok + R6 ok).** | `2dd85ea` (D-ae) → `f323d68` (r2 R4 adjudication) → `a1b26a2` (D-ag: r2 R6 findings) |
 | WS1 | port-detector | 0 | `impl/WS1-BRIEF.md` | differential test green, 12 fixtures + selftest (58 cases) | **BUILT + ORACLE GREEN (12/12 fixtures + selftest)** — review rounds 1+2 findings adjudicated + applied (D-ad, D-af); re-review r3 R4 (Gemma) CLEAN count=0, R6 (Qwen) 4 med applied in D-ag. **Second-family gate SATISFIED.** | `127d458` (D-ad) → `b8800fc` (D-af) → `a1b26a2` (D-ag: r3 R6 findings) |
-| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 6 COMPLETE — R4 CLEAN (count=0, ×3), R6 1 med APPLIED as D-ao (plan v1.13.13); round 7 (re-review of D-ao) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
+| WS2 | wiring (report-only) | 1 | `impl/WS2-BRIEF.md` | A1 (`check-ws2.sh` executable oracle) | **A1 GREEN (2026-11-07); review round 7 COMPLETE — R4 1 med REJECTED (chimera), R6 2 med BOTH APPLIED as D-ap (plan v1.13.14); round 8 (re-review of D-ap) pending** — pre-review commit `bbd8d07`. A1: A1.1 13/13 fixtures (incl. new `tmax-multithink`) + parity (19 cases); A1.2 3 real lanes (zero actions/errors, ms wall recorded + bounded); A1.3 scripted-model DEGENERATE evidence (D-ai) with run-local session-tied signal blocks + scripted wall bound (< 30 s; actual 0.031/0.002 s); 3 live-bait negative controls; A1.4 kill-test green; harness selftests (decision rule 7 vectors + snapshotter line selection); dual fail-capability mutations. **Review r1: R4 (Gemma) 1 med REJECTED (misattributed detect.py's pinned multi-toolCall semantics — direct verification: identical outputs); R6 (Qwen) 5 med ALL VALID, ALL APPLIED (D-aj: tmax per-block drift fixed+mutation-proven; decision-rule selftest; fail-capability holes closed; snapshotter testable; scripted wall bound). Second-family gate SATISFIED.** Bank after round 2. | — (pending) |
 | WS3 | nudge-abort | 2 | (written when Wave 2 opens) | A2 | BLOCKED (wave) | — |
 | WS4 | handoff | — | DEFERRED (D-y) | — | DEFERRED | — |
 | WS5 | metrics | 3 | (optional, if traffic warrants) | — | OPTIONAL | — |
@@ -444,6 +448,27 @@ Remaining owner action is the post-Wave-2 flip `degradation_watch: off → on`
   matches the watchdog's grep).
 - **Second-family gate SATISFIED**. All oracles green after fold (A1.5 now 8
   cases / 10 assertions). Convergence: R4 clean ×3; R6 findings 5→4→3→3→2→1.
+### WS2 review round 7 (2026-11-07) — object `963c997..fe022ca` (D-ao fold)
+- **R4 (Gemma)**: 1 med **REJECTED (chimera)** — "case G is a logical
+  contradiction" (created postdates the seeded wake → "a correct watchdog
+  would ignore the wake"). Direct verification: no created-vs-wake comparison
+  exists anywhere in the escalation path; case G is green in the committed
+  suite and its mutations are proven. Hypothetical-correctness ≠ finding.
+- **R6 (Qwen)**: 2 findings (both med), BOTH VALID, BOTH APPLIED (folded as
+  **D-ap**, plan v1.13.14):
+  - F-1: the CREATED guard's protective direction had zero pins (removing the
+    guard left the suite green — reviewer-proven) → case H (no-`created` entry
+    → clean heartbeat) + fixed-clock date shim (only `date -d ""` intercepted →
+    fixed 12h past → unconditional at any wall time); proven.
+  - F-2: LAST_WAKE newest-wins (`tail -1`) unpinned — a `head -1` regression
+    false-escalates on the old wake AND silently stops monitoring via the
+    shared mark_done → case I (mirror of G; two seeded wakes; count-based
+    assertion — the first version grepped the whole state file and matched its
+    own seeds, failing on correct behavior; caught on first oracle run);
+    proven (tail→head → RED).
+- **Second-family gate SATISFIED**. All oracles green after fold; A1.5 now
+  10 cases / 12 assertions. Convergence: R6 findings 5→4→3→3→2→1→2 (the two
+  new ones are the *protective directions* of the guards — deeper, not wider).
 - **Incident (round 6 first launch, 2026-11-07)**: worktree prep FATAL'd —
   "invalid reference" on the runner's HEAD. Root cause: the r5→r6 sed stripped
   only the 7-char prefix `HEAD=e29ef9f` of the 40-char hash, leaving the 33-char

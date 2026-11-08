@@ -351,8 +351,21 @@ if [ -n "$WDT" ]; then
   printf '#!/bin/sh\necho "$@" >> %s\nexit 0\n' "$WDT/herdr-calls.log" > "$WDT/herdr"
   chmod +x "$WDT/herdr"
 
+  # (D-ap F-1) fixed-clock date shim: intercepts ONLY `date -d "" +%s` and
+  # returns a FIXED 12h-in-the-past epoch (the uutils empty-string direction
+  # that would make an unguarded empty CREATED fire deadline-exceeded / an
+  # unguarded empty LAST_WAKE fire ESCALATION), unconditionally at any wall
+  # time. All other invocations pass through to the real date (cases F/G/H/I
+  # use real relative timestamps, which stay valid).
+  REALDATE=$(command -v date)
+  FIX_EMPTY_E=$(( $(date +%s) - 43200 ))
+  mkdir -p "$WDT/bin"
+  printf '#!/bin/sh\n# fixed-clock shim: -d "" -> fixed 12h past; everything else -> real date\nif [ "$1" = "-d" ] && [ "$2" = "" ]; then\n  echo "%s"\n  exit 0\nfi\nexec %s "$@"\n' "$FIX_EMPTY_E" "$REALDATE" > "$WDT/bin/date"
+  chmod +x "$WDT/bin/date"
+
   wd_run() {
-    LOOP_GUARD_DIR="$WDDIR" LOOP_GUARD_HERDR="$WDT/herdr" /bin/sh "$HERE/watchdog.sh" >/dev/null 2>&1
+    PATH="$WDT/bin:$PATH" \
+      LOOP_GUARD_DIR="$WDDIR" LOOP_GUARD_HERDR="$WDT/herdr" /bin/sh "$HERE/watchdog.sh" >/dev/null 2>&1
   }
   wd_mkentry() { # <id> <runner_pid:"" for null> <deadline_min>
     python3 - "$WDDIR/watch-registry.jsonl" "$1" "$2" "$3" <<'PYEOF'
@@ -524,6 +537,69 @@ PYEOF
     ok "watchdog G: ignored-wake ESCALATION fires (30min-old wake + session mtime older than the wake — the LAST_WAKE path incl. sed anchor, 900s threshold, mtime comparison)"
   else
     bad "watchdog G: ESCALATION branch dead (sed anchor / 900s threshold / mtime-comparison / LAST_WAKE guard regression — the safety net is silent)"
+  fi
+
+  # H: the CREATED empty-string guard's PROTECTIVE direction (D-ap F-1): an
+  # entry with NO `created` field must heartbeat clean — no spurious deadline
+  # wake. Case F only exercised the non-empty path, so removing the guard left
+  # the whole suite green (reviewer-proven). The shim pins the uutils
+  # `date -d ""` direction (fixed 12h past -> ELAPSED 720min > 150) at any
+  # wall time, so this case is unconditional.
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" <<'PYEOF'
+import json, sys
+e = {"id": "wd-h", "job": "synthetic", "statuses": [], "runner_pid": None,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-h done", "wake_deadline": "[wtest] wd-h deadline",
+     "my_session_file": "/nonexistent-wtest-session.jsonl",
+     "state": "pending"}
+# NOTE: no "created" key at all — hand-written / older-writer / partial-write entry
+open(sys.argv[1], 'w').write(json.dumps(e) + '\n')
+PYEOF
+  wd_run
+  if WD_STATE | grep -q "id=wd-h" \
+     && ! WD_STATE | grep -q '"id":"wd-h","action":"wake"' \
+     && [ ! -s "$WDT/herdr-calls.log" ]; then
+    ok "watchdog H: entry without 'created' heartbeats clean (CREATED guard's protective direction — the uutils date -d '' bug cannot resurrect)"
+  else
+    bad "watchdog H: spurious wake on a no-created entry (CREATED empty-string guard regression)"
+  fi
+
+  # I: LAST_WAKE newest-wins (tail -1) — the mirror of G (D-ap F-2). A FRESH
+  # wake (T-5min) must defuse escalation even when an older wake (T-41min) was
+  # ignored. A head-1 regression escalates on the old wake AND — via the shared
+  # mark_done — silently stops monitoring the live entry. Reviewer-proven that
+  # the mutation stayed green across the whole pre-fix suite.
+  rm -f "$WDDIR/watch-registry.jsonl" "$WDDIR/watchdog-state.jsonl" "$WDT/herdr-calls.log"
+  python3 - "$WDDIR/watch-registry.jsonl" "$WDT/session-wd-i.jsonl" <<'PYEOF'
+import json, sys, datetime, os
+reg, sess = sys.argv[1], sys.argv[2]
+now = datetime.datetime.now(datetime.timezone.utc)
+e = {"id": "wd-i", "job": "synthetic", "statuses": [], "runner_pid": None,
+     "pane": "wT:pT", "deadline_min": 150,
+     "wake_done": "[wtest] wd-i done", "wake_deadline": "[wtest] wd-i deadline",
+     "my_session_file": sess,
+     "created": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "pending"}
+open(reg, 'w').write(json.dumps(e) + '\n')
+open(sess, 'w').write('{}')
+_t = int((now - datetime.timedelta(minutes=45)).timestamp())
+os.utime(sess, (_t, _t))
+PYEOF
+  W41=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=41)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
+  W5=$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M:%SZ'))")
+  printf '{"ts":"%s","id":"wd-i","action":"wake","reason":"all-statuses-present"}\n' "$W41" > "$WDDIR/watchdog-state.jsonl"
+  printf '{"ts":"%s","id":"wd-i","action":"wake","reason":"all-statuses-present"}\n' "$W5" >> "$WDDIR/watchdog-state.jsonl"
+  wd_run
+  # (assertion precision: the state file CONTAINS the two seeded wake lines —
+  # assert the count is unchanged, i.e. the watchdog added no NEW wake; the
+  # first version grepped the whole file and matched its own seeds, failing
+  # on correct behavior)
+  NW=$(WD_STATE | grep -c '"id":"wd-i","action":"wake"')
+  if WD_STATE | grep -q "id=wd-i" && [ "$NW" -eq 2 ] \
+     && [ ! -s "$WDT/herdr-calls.log" ]; then
+    ok "watchdog I: newest-wins (tail -1) — a fresh wake defuses escalation (wake-line count unchanged at 2; a head-1 regression would add a spurious wake and stop monitoring)"
+  else
+    bad "watchdog I: oldest-wins regression (head -1) — false ESCALATION on the old wake, and mark_done silently stops monitoring the live entry"
   fi
 
   rm -rf "$WDT" 2>/dev/null || true
