@@ -363,6 +363,27 @@ if [ -n "$WDT" ]; then
   printf '#!/bin/sh\n# fixed-clock shim: -d "" -> fixed 12h past; everything else -> real date\nif [ "$1" = "-d" ] && [ "$2" = "" ]; then\n  echo "%s"\n  exit 0\nfi\nexec %s "$@"\n' "$FIX_EMPTY_E" "$REALDATE" > "$WDT/bin/date"
   chmod +x "$WDT/bin/date"
 
+  # (D-aq F1) the shim's interception has a SELF-ASSERTION — case H's
+  # unconditionality rests on it, and a dead shim (quoting/condition drift,
+  # regenerated block) would otherwise leave the suite green with H silently
+  # re-conditional (the time-conditionality class, one level up; reviewer
+  # reproduced: dead shim + removed guard stays green in a ~2.5h daily window)
+  SE=$("$WDT/bin/date" -d "" +%s)
+  if [ "$SE" = "$FIX_EMPTY_E" ]; then
+    ok "date shim: -d '' intercept returns the exact baked epoch (case H's unconditionality mechanism is alive)"
+  else
+    bad "date shim: intercept broken (got $SE, want $FIX_EMPTY_E) — case H silently re-conditional"
+  fi
+  PT=$("$WDT/bin/date" +%s)
+  RN=$(date +%s)
+  DRIFT=$(( RN - PT ))
+  [ "$DRIFT" -lt 0 ] && DRIFT=$((-DRIFT))
+  if [ "$DRIFT" -lt 30 ]; then
+    ok "date shim: plain calls pass through to real date (drift ${DRIFT}s — F/G real-timestamp math intact)"
+  else
+    bad "date shim: passthrough broken (drift ${DRIFT}s) — F/G would misbehave"
+  fi
+
   wd_run() {
     PATH="$WDT/bin:$PATH" \
       LOOP_GUARD_DIR="$WDDIR" LOOP_GUARD_HERDR="$WDT/herdr" /bin/sh "$HERE/watchdog.sh" >/dev/null 2>&1
