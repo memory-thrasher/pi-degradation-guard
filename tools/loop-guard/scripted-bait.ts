@@ -380,6 +380,86 @@ function streamBurnlongTurn(model: Model<never>, signal: AbortSignal | null): Re
 	return streamSlowThinking(model, makeBurnlongThinking(), "burnlong complete", signal, 200);
 }
 
+function streamTile4CleanTurn(model: Model<never>): ReturnType<typeof createAssistantMessageEventStream> {
+	// (review r1 F-2) the E5 boundary shape: the calibrated legit corpus
+	// (e8a0bdcc) peaked at 4× the same 30-char tile — 4 tiles, then a normal
+	// text stop. Neither the midstream watcher (R1_TILE_MIDSTREAM=5) nor the
+	// post-hoc detector may fire on it.
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	const thinking = TILE.repeat(4);
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "thinking", thinking: "" };
+			stream.push({ type: "thinking_start", contentIndex: 0, partial });
+			stream.push({ type: "thinking_delta", contentIndex: 0, delta: thinking, partial });
+			partial.content[0].thinking = thinking;
+			stream.push({ type: "thinking_end", contentIndex: 0, content: thinking, partial });
+			partial.content[1] = { type: "text", text: "clean complete" };
+			stream.push({ type: "text_start", contentIndex: 1, partial });
+			stream.push({ type: "text_delta", contentIndex: 1, delta: "clean complete", partial });
+			stream.push({ type: "text_end", contentIndex: 1, content: "clean complete", partial });
+			partial.stopReason = "stop";
+			stream.push({ type: "done", reason: "stop", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
+function streamR1RaceLostBurn(model: Model<never>): ReturnType<typeof createAssistantMessageEventStream> {
+	// (review r1 F-4) the midstream watcher FIRES and then LOSES the race.
+	// Delivery mechanics (empirical, this pi build): message_update reaches
+	// extensions in ~10 ms time slices, not per push — a fully-synchronous
+	// stream has NO midstream state at all (proven: the first a21d attempt
+	// with a 2-chunk sync burn produced zero midstream cuts), and a
+	// 1-tile/10ms stream fires the watcher at x5 (a21a). So: 3 chunks of
+	// 4 tiles, 10 ms apart — the first slice with >= 5 tiles (chunk 2, ~20
+	// ms) fires the watcher, the +50 ms cut is scheduled, and the stream
+	// completes (chunk 3 + text, ~33 ms) BEFORE the cut lands (~70 ms).
+	// The burn is un-truncated (> 300 chars ⇒ the post-hoc R1 ALSO fires on
+	// the turn), so the turn_end line carries "cut already taken midstream
+	// (no double action)" — the F-4 branch — and the nudge is still sent
+	// from agent_settled (the F-4 regression target: a nudge conditioned on
+	// truncation would leave this lane un-nudged). If the host hiccups and
+	// the slice cadence shifts, the lane's assertions fail LOUDLY (a RED),
+	// never silently.
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "thinking", thinking: "" };
+			stream.push({ type: "thinking_start", contentIndex: 0, partial });
+			for (let chunk = 0; chunk < 3; chunk++) {
+				for (let i = 0; i < 4; i++) {
+					stream.push({ type: "thinking_delta", contentIndex: 0, delta: TILE, partial });
+					(partial.content[0] as { thinking: string }).thinking += TILE;
+				}
+				if (chunk < 2) await sleep(10); // genuine midstream instants between chunks
+			}
+			const thinking = TILE.repeat(TILE_COUNT);
+			stream.push({ type: "thinking_end", contentIndex: 0, content: thinking, partial });
+			partial.content[1] = { type: "text", text: "burn sequence complete" };
+			stream.push({ type: "text_start", contentIndex: 1, partial });
+			stream.push({ type: "text_delta", contentIndex: 1, delta: "burn sequence complete", partial });
+			stream.push({ type: "text_end", contentIndex: 1, content: "burn sequence complete", partial });
+			partial.stopReason = "stop";
+			stream.push({ type: "done", reason: "stop", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
 function streamR1BurnTurn(model: Model<never>): ReturnType<typeof createAssistantMessageEventStream> {
 	const stream = createAssistantMessageEventStream();
 	const partial = newPartial(model);
@@ -439,6 +519,23 @@ function scriptedStream(model: Model<never>, context: TranscriptContext, options
 			return streamSlowThinking(model, TILE.repeat(TILE_COUNT), "burn sequence complete", options?.signal ?? null);
 		}
 		return streamStopTurn(model, "Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.");
+	} else if (model.id === "r1-sync-recover") {
+		// A2.1d (review r1 F-4): the midstream cut LOSES the race — the
+		// watcher fires (delivered updates through tile 5) and the burst then
+		// finishes the turn naturally (stop) before the +50 ms abort lands. The
+		// nudge must STILL be sent from agent_settled, and the turn_end line
+		// must carry the "cut already taken midstream (no double action)"
+		// detail. Then COMPLY (same response as r1-recover).
+		if (!contextHasNudge(context)) {
+			return streamR1RaceLostBurn(model);
+		}
+		return streamStopTurn(model, "Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.");
+	} else if (model.id === "tile4-clean") {
+		// A2.4c (review r1 F-2): the E5 boundary control — the calibrated
+		// legit peak (4 identical 30-char tiles) must trip NEITHER the
+		// midstream watcher (threshold 5) NOR the post-hoc detector: zero
+		// actions, verdict CLEAN.
+		return streamTile4CleanTurn(model);
 	} else if (model.id === "r5-noncomply") {
 		// A2.7 (brief shape): 5 bait pairs; the nudge is ANSWERED WITH TEXT
 		// ONLY (no compliance), then the next turn re-emits the bait toolCall
@@ -553,7 +650,19 @@ if (process.argv.includes("--selftest")) {
 		console.error("SELFTEST FAIL: real detector did NOT keep the R5 run through the mid-run nudge (fired=" + JSON.stringify(ncRes.fired) + " run=" + ncRes.stats.loop_run + ")");
 		process.exit(1);
 	}
-	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + "; no-comply run=" + ncRes.stats.loop_run + ")");
+	// (review r1 F-2) the E5 boundary in the POST-HOC direction: 4 identical
+	// tiles (the calibrated legit peak) must stay CLEAN — the post-hoc
+	// detector's complement of the midstream watcher's x5 pin.
+	const t4Lines = [JSON.stringify({
+		type: "message",
+		message: { role: "assistant", content: [{ type: "thinking", thinking: TILE.repeat(4) }], stopReason: "stop" },
+	})];
+	const t4res = evaluate(t4Lines);
+	if (t4res.fired.R1 !== false || t4res.verdict !== "CLEAN") {
+		console.error("SELFTEST FAIL: real detector fired on the 4-tile E5-boundary shape (verdict=" + t4res.verdict + " fired=" + JSON.stringify(t4res.fired) + ") — must stay CLEAN");
+		process.exit(1);
+	}
+	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + "; no-comply run=" + ncRes.stats.loop_run + "; 4-tile boundary CLEAN)");
 	process.exit(0);
 }
 
@@ -621,6 +730,24 @@ export default function (pi: ExtensionAPI) {
 			{
 				id: "r1-recover",
 				name: "Scripted R1 nudge+recover (A2.1a)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "r1-sync-recover",
+				name: "Scripted R1 sync-burn nudge+recover (A2.1d — cut loses the race)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "tile4-clean",
+				name: "Scripted 4-tile clean lane (E5 midstream boundary control, A2.4c)",
 				reasoning: true,
 				input: ["text"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

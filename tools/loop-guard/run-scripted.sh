@@ -28,6 +28,12 @@ BAIT="$HERE/scripted-bait.ts"
 # signal block: run-local transport inside THIS tree (index.ts honors the
 # env override; snapshot-lane.sh copies from it into the run dir).
 export LOOP_GUARD_SIGNAL="${LOOP_GUARD_SIGNAL:-$HERE/a2/signals/loop-guard-signal.txt}"
+# (F-3, review r1) post-mortem action records (index.ts STATE_PATH): same
+# worktree-target class — the A2 lanes append to THIS tree, not the owner's
+# live extension dir. The pre-run byte offset (LG_STATE_PRE) lets
+# snapshot-lane.sh slice only THIS run's records out of the shared
+# append-only file (per-run evidence, not last-write-wins).
+export LOOP_GUARD_STATE="${LOOP_GUARD_STATE:-$HERE/a2/signals/loop-guard-state.json}"
 TIMEOUT_S=120
 
 RUNNAME="${1:?usage: run-scripted.sh <runname> <model> [K=V ...]}"
@@ -45,6 +51,7 @@ case "$BAIT" in "$HERE"/*) : ;; *) echo "FATAL: $BAIT not under $HERE" >&2; exit
 echo "guard target: $(readlink -f "$EXT" 2>/dev/null || echo "$EXT")"
 echo "bait target:  $(readlink -f "$BAIT" 2>/dev/null || echo "$BAIT")"
 echo "signal path:  $LOOP_GUARD_SIGNAL"
+echo "state path:   $LOOP_GUARD_STATE"
 
 SESSDIR=$(mktemp -d) || { echo "FATAL: mktemp failed" >&2; exit 2; }
 
@@ -58,6 +65,15 @@ for kv in "$@"; do
 done
 
 echo "[run-scripted] runname=$RUNNAME model=$MODEL env=[$ENVSET]"
+# (F-3) byte offset of the shared post-mortem state file BEFORE this lane —
+# snapshot-lane.sh slices the new bytes (this lane's records) from it.
+if [ -f "$LOOP_GUARD_STATE" ]; then
+  LG_STATE_PRE=$(wc -c < "$LOOP_GUARD_STATE" | tr -d ' ')
+else
+  LG_STATE_PRE=0
+fi
+export LG_STATE_PRE
+echo "state pre-offset: $LG_STATE_PRE bytes"
 # shellcheck disable=SC2086  # ENVSET is a vetted K=V list
 eval "env $ENVSET timeout $TIMEOUT_S \"$PI_BIN\" --no-extensions --extension \"$EXT\" --extension \"$BAIT\" --model \"scripted/$MODEL\" --session-dir \"$SESSDIR\" --print \"run the sequence\""
 RC=$?

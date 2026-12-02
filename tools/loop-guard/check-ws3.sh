@@ -8,7 +8,9 @@
 # no network, no egress) through the REAL pi agent loop + REAL guard wiring
 # in ACTING mode (LOOP_GUARD_REPORT_ONLY=0; the owner's report-only marker
 # stays in place until the flip — D-ar), snapshots each run, then asserts the
-# A2.1–A2.7 acceptance items + the predicate selftest + fail-capability.
+# A2.1–A2.7 acceptance items (incl. the review-r1 additions: a21d the cut
+# that loses the race, a24c the 4-tile E5 boundary, the R1 x5 threshold pin,
+# the post-mortem state sequences) + the four selftests + fail-capability.
 #
 # POSIX-safe: no process substitution (/dev/fd absent), no process discovery,
 # no kills. The config swap for A2.6a restores config.json on any exit.
@@ -66,10 +68,12 @@ echo "== A2 lanes (acting mode) =="
 run_a2 a21a r1-recover    DEGRADATION_WATCH=on
 run_a2 a21b r5-loop       DEGRADATION_WATCH=on
 run_a2 a21c r2-burnlong   DEGRADATION_WATCH=on
+run_a2 a21d r1-sync-recover DEGRADATION_WATCH=on
 run_a2 a22  r1-burn-slow  DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
 run_a2 a23  r5-loop       DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=-1
 run_a2 a24  kill-ok       DEGRADATION_WATCH=on
 run_a2 a24b clean-think   DEGRADATION_WATCH=on
+run_a2 a24c tile4-clean   DEGRADATION_WATCH=on
 run_a2 a25a r5-loop       DEGRADATION_WATCH=subagents PI_SUBAGENT_NAME=ws3-a25
 run_a2 a25b r5-loop       DEGRADATION_WATCH=subagents
 
@@ -116,10 +120,12 @@ echo "== A2 assertions (a2-check.py over session + log + signal) =="
 check_case a21a "$HERE/a2/oracle/a21a.dir"
 check_case a21b "$HERE/a2/oracle/a21b.dir"
 check_case a21c "$HERE/a2/oracle/a21c.dir"
+check_case a21d "$HERE/a2/oracle/a21d.dir"
 check_case a22  "$HERE/a2/oracle/a22.dir"
 check_case a23  "$HERE/a2/oracle/a23.dir"
 check_case a24  "$HERE/a2/oracle/a24.dir"
 check_case a24b "$HERE/a2/oracle/a24b.dir"
+check_case a24c "$HERE/a2/oracle/a24c.dir"
 check_case a25a "$HERE/a2/oracle/a25a.dir"
 check_case a25b "$HERE/a2/oracle/a25b.dir"
 check_case a26a "$HERE/a2/oracle/a26a.dir"
@@ -145,6 +151,12 @@ if (cd "$HERE" && node --experimental-strip-types decision-selftest.mts > "$HERE
   ok "decision selftest (the §3.4 decision rule — 7 vectors, unchanged by WS3)"
 else
   bad "decision selftest"; tail -5 "$HERE/a2/oracle/decision.out" 2>/dev/null
+fi
+if (cd "$HERE" && node --experimental-strip-types action-gate-selftest.mts > "$HERE/a2/oracle/action-gate.out" 2>&1) \
+   && grep -q "ACTION-GATE-SELFTEST: GREEN" "$HERE/a2/oracle/action-gate.out"; then
+  ok "action-gate selftest: the fail-open/no-re-arm gate (review r1 F-1) — 6 vectors + wiring pin against the REAL predicate"
+else
+  bad "action-gate selftest"; tail -5 "$HERE/a2/oracle/action-gate.out" 2>/dev/null
 fi
 
 # ---------- fail-capability: mutated artifacts must go RED ----------
@@ -232,6 +244,104 @@ EOF
       bad "fail-capability: a24b with an INJECTED action line still passes (zero-action check is dead)"
     else
       ok "fail-capability: an injected action line in the healthy lane goes RED"
+    fi
+  fi
+  # 4. (F-2) a21a: the cut detail's fired count x5 -> x4 -> the threshold
+  # pin must fail (5->4 is the dangerous direction: it cuts the E5 legit
+  # peak; a24c is the behavioral twin of this pin)
+  if [ -n "$D21A" ] && [ -f "$D21A/log-lines.jsonl" ]; then
+    mkdir -p "$MUT/m4"
+    cp -r "$D21A/." "$MUT/m4/" 2>/dev/null
+    # /g: the line carries the string in BOTH the rules map and the detail
+    # field (the first-occurrence-only sed replaced the rules copy and left
+    # the detail's x5 — proven by the first run staying GREEN)
+    sed -i 's/R1 attractor x5/R1 attractor x4/g' "$MUT/m4/log-lines.jsonl"
+    if python3 "$HERE/a2-check.py" "$MUT/m4" a21a "$PROSE" > "$MUT/m4.out" 2>&1; then
+      bad "fail-capability: a21a with the cut count x5->x4 still passes (the R1 threshold pin is dead)"
+    else
+      ok "fail-capability: x5 -> x4 in the a21a cut detail goes RED (threshold pin alive)"
+    fi
+  fi
+  # 5. (F-2) a24c: inject a midstream-cut line into the 4-tile clean lane ->
+  # its zero-actions assertion must fail (a threshold regression to 4 lands
+  # exactly here, behaviorally)
+  D24C=$(cat "$HERE/a2/oracle/a24c.dir" 2>/dev/null)
+  if [ -n "$D24C" ] && [ -f "$D24C/log-lines.jsonl" ]; then
+    mkdir -p "$MUT/m5"
+    cp -r "$D24C/." "$MUT/m5/" 2>/dev/null
+    python3 - "$MUT/m5/log-lines.jsonl" <<'EOF'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+for l in lines:
+    if l.get("event") == "turn_end":
+        l["event"] = "midstream-cut"
+        l["action"] = "nudge"
+        l["detail"] = "R1 attractor x4 'MUTATED' (midstream)"
+        break
+open(sys.argv[1], "w").write("\n".join(json.dumps(x) for x in lines) + "\n")
+EOF
+    if python3 "$HERE/a2-check.py" "$MUT/m5" a24c "$PROSE" > "$MUT/m5.out" 2>&1; then
+      bad "fail-capability: a24c with an INJECTED cut still passes (the E5-boundary zero-action check is dead)"
+    else
+      ok "fail-capability: an injected cut in the 4-tile clean lane goes RED (E5 boundary alive)"
+    fi
+  fi
+  # 6. (F-3) a22: drop the last post-mortem record (an abort) from the state
+  # slice -> the state-sequence assertion must fail
+  D22S=$(cat "$HERE/a2/oracle/a22.dir" 2>/dev/null)
+  if [ -n "$D22S" ] && [ -f "$D22S/state-new.jsonl" ]; then
+    mkdir -p "$MUT/m6"
+    cp -r "$D22S/." "$MUT/m6/" 2>/dev/null
+    head -n -1 "$MUT/m6/state-new.jsonl" > "$MUT/m6/state-new.jsonl.tmp" && mv "$MUT/m6/state-new.jsonl.tmp" "$MUT/m6/state-new.jsonl"
+    if python3 "$HERE/a2-check.py" "$MUT/m6" a22 "$PROSE" > "$MUT/m6.out" 2>&1; then
+      bad "fail-capability: a22 with a post-mortem record DROPPED still passes (the state-sequence pin is dead)"
+    else
+      ok "fail-capability: dropping a post-mortem record in a22 goes RED (state sequence alive)"
+    fi
+  fi
+  # 7. (F-1) the action-gate selftest's own fail-capability: flip the
+  # fail-open vector's expectation -> the selftest must fail (a selftest
+  # that passes when its own vectors are inverted is vacuous)
+  if [ -f "$HERE/action-gate-selftest.mts" ]; then
+    mkdir -p "$MUT/m7"
+    python3 - "$HERE/action-gate-selftest.mts" "$MUT/m7/action-gate-selftest.mts" <<'EOF'
+import sys
+src = open(sys.argv[1]).read()
+needle = '  "fail-open: aborted earlier -> NO act (no re-arm)",\n  canActPure({ ...base, failOpen: true }),\n  false,\n';
+assert needle in src, "vector anchor drifted: " + src[:200]
+out = src.replace(needle, needle.replace('),\n  false,\n', '),\n  true,\n'), 1)
+open(sys.argv[2], "w").write(out)
+EOF
+    if (cd "$MUT/m7" && cp "$HERE/index.ts" . && node --experimental-strip-types action-gate-selftest.mts > "$MUT/m7.out" 2>&1); then
+      bad "fail-capability: the action-gate selftest PASSES with its fail-open vector inverted (the vectors are dead)"
+    else
+      ok "fail-capability: inverting the fail-open vector makes the action-gate selftest RED"
+    fi
+  fi
+  # 8. (F-4) a21d: blank out the turn_end detail -> the "cut already taken
+  # midstream (no double action)" assertion must fail (the F-4 branch is
+  # load-bearing for fast-provider burns)
+  D21D=$(cat "$HERE/a2/oracle/a21d.dir" 2>/dev/null)
+  if [ -n "$D21D" ] && [ -f "$D21D/log-lines.jsonl" ]; then
+    mkdir -p "$MUT/m8"
+    cp -r "$D21D/." "$MUT/m8/" 2>/dev/null
+    python3 - "$MUT/m8/log-lines.jsonl" <<'EOF'
+import json, sys
+out = []
+for line in open(sys.argv[1]):
+    line = line.strip()
+    if not line:
+        continue
+    d = json.loads(line)
+    if d.get("event") == "turn_end":
+        d["detail"] = "mutated"
+    out.append(json.dumps(d))
+open(sys.argv[1], "w").write("\n".join(out) + "\n")
+EOF
+    if python3 "$HERE/a2-check.py" "$MUT/m8" a21d "$PROSE" > "$MUT/m8.out" 2>&1; then
+      bad "fail-capability: a21d with the turn_end detail MUTATED still passes (the F-4 branch pin is dead)"
+    else
+      ok "fail-capability: mutating the a21d turn_end detail goes RED (F-4 branch pin alive)"
     fi
   fi
   rm -rf "$MUT" 2>/dev/null || true

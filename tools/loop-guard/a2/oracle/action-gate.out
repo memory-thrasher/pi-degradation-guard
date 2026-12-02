@@ -1,0 +1,12 @@
+(node:3908307) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/index.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/sid/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok baseline: acting + per-turn fire -> act: got true (want true)
+ok fail-open: aborted earlier -> NO act (no re-arm): got false (want false)
+ok cut already pending -> NO second action: got false (want false)
+ok already acted this turn (aborted message's own turn_end) -> NO double action: got false (want false)
+ok report-only mode -> NO act: got false (want false)
+ok no per-turn fire (residue only) -> NO act: got false (want false)
+ok wiring: 3 canActPure sites in index.ts (want >= 3: definition + midstream watcher + turn_end)
+ACTION-GATE-SELFTEST: GREEN (6 vectors + wiring pin, real predicate code)

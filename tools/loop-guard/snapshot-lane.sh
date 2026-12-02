@@ -48,6 +48,27 @@ else
   echo "no signal block (either CLEAN run or stale from another session)" > "$OUT/signal-absent.txt"
 fi
 
+# (F-3, review r1) run-local POST-MORTEM state slice: the state file is
+# append-only and SHARED across the oracle's lanes, so the evidence is the
+# bytes THIS lane appended (offset LG_STATE_PRE, recorded by run-scripted.sh
+# before the lane). A clean lane appends NOTHING — an empty slice is the
+# zero-records assertion, not an absence to be faked. (No coreutils byte
+# slicing: python3, deterministic.)
+STATE="${LOOP_GUARD_STATE:-$HERE/a2/signals/loop-guard-state.json}"
+PRE="${LG_STATE_PRE:-0}"
+python3 - "$STATE" "$PRE" "$OUT/state-new.jsonl" <<'EOF'
+import sys
+src, pre, dst = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+data = b""
+try:
+    with open(src, "rb") as f:
+        data = f.read()[pre:]
+except FileNotFoundError:
+    data = b""
+with open(dst, "wb") as f:
+    f.write(data)
+EOF
+
 # wall time + turn/tool counts from the session file (python, no model needed)
 python3 - "$OUT" "$RUNNAME" <<'EOF'
 import json, sys

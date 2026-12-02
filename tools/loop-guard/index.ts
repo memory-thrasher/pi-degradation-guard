@@ -25,7 +25,8 @@
 // Test hooks (NOT product config values):
 //   LOOP_GUARD_REPORT_ONLY=1  — report-only stage: log + signal, zero actions.
 //                                ("0" forces acting — the A2 lanes act while
-//                                the owner's marker file stays in place.)
+//                                the owner's marker file stays in place.
+//                                Accepted aliases: 1/on/true and 0/off/false.)
 //   LOOP_GUARD_SIGNAL=<path>  — where the run-local signal block is written
 //                                (default: the §3.5 shared path). Test hook:
 //                                the A2 oracle points it at its own tree so a
@@ -67,7 +68,11 @@ const SIGNAL_PATH =
   process.env.LOOP_GUARD_SIGNAL || "/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt";
 // §3.4 — append-only POST-MORTEM action record ({ts, watch, rules, action,
 // nudge_distance_tokens, reason}) — never consulted for decisions (D-p pin).
-const STATE_PATH = path.join(EXT_DIR, "loop-guard-state.json");
+// Test-hook override (LOOP_GUARD_STATE) next to LOOP_GUARD_SIGNAL: an A2
+// oracle run from a review worktree appends its records to its OWN tree,
+// not the owner's live extension dir (worktree-target safety, same class).
+const STATE_PATH =
+  process.env.LOOP_GUARD_STATE || path.join(EXT_DIR, "loop-guard-state.json");
 
 // (WS3 §3.3, E15-safe) mid-stream cut triggers, both measured on the
 // in-flight assistant message: the clean-lane corpus (e8a0bdcc, 136 turns)
@@ -211,6 +216,8 @@ function reportOnlyHook(): boolean {
   const env = process.env.LOOP_GUARD_REPORT_ONLY;
   if (env === "1" || env === "on" || env === "true") return true;
   if (env === "0" || env === "off" || env === "false") return false;
+  // (review r1, below-bar note) the aliases are documented above; the lanes
+  // and the runbook use only "1"/"0".
   return safeExists(REPORT_ONLY_MARKER);
 }
 function selfBreak(): boolean {
@@ -428,6 +435,28 @@ function firedThisTurn(before: DetState, after: DetState): { R1: boolean; R2: bo
   return { R1, R2, R4, R5, any: R1 || R2 || R4 || R5 };
 }
 
+// (review r1 F-1) the ACTION GATE as an exported pure predicate — the
+// turn_end `canAct` expression and the midstream watcher's fail-open early
+// return both route through it so the two sites cannot drift. The
+// fail-open direction ("no re-arm after an abort") has NO lane shape that
+// can exercise it (the abort ends the run; nothing in a scripted lane starts
+// a new turn), so the vectors in action-gate-selftest.mts ARE the test.
+export function canActPure(args: {
+  mode: "acting" | "report-only";
+  perTurnAny: boolean;
+  pendingAction: boolean;
+  actedThisTurn: boolean;
+  failOpen: boolean;
+}): boolean {
+  return (
+    args.mode === "acting" &&
+    args.perTurnAny &&
+    !args.pendingAction &&
+    !args.actedThisTurn &&
+    !args.failOpen
+  );
+}
+
 // ---------- extension ----------
 
 export default function loopGuard(pi: any, _init: any) {
@@ -523,7 +552,10 @@ export default function loopGuard(pi: any, _init: any) {
     if (m?.role !== "assistant") return;
     // Fail-open is absolute: once the guard has ABORTED this session it takes
     // NO further action on it (no re-arm — the human decides the next step).
-    if (failOpenSessions.has(sessionLabel(ctx))) return;
+    // (F-1) routed through the shared pure predicate — this site and the
+    // turn_end gate must not drift; the lane shape can't exercise this
+    // direction, so the selftest vectors are the test.
+    if (!canActPure({ mode: "acting", perTurnAny: true, pendingAction: false, actedThisTurn: false, failOpen: failOpenSessions.has(sessionLabel(ctx)) })) return;
     const c = Array.isArray(m.content) ? m.content : [];
     let thinking = 0;
     let thinkingText = "";
@@ -643,7 +675,9 @@ export default function loopGuard(pi: any, _init: any) {
       // cumulative session verdict stays DEGENERATE after the first fire —
       // acting on it would re-fire on every later turn, including the nudge's
       // own response turn (no self-amplification; the owner's principle).
-      const canAct = scope.mode === "acting" && perTurn.any && !pendingAction && !actedThisTurn && !failOpenSessions.has(label);
+      // (F-1) the gate is the exported pure predicate (vectors:
+      // action-gate-selftest.mts).
+      const canAct = canActPure({ mode: scope.mode, perTurnAny: perTurn.any, pendingAction: !!pendingAction, actedThisTurn, failOpen: failOpenSessions.has(label) });
       const l = baseLine(label, piVersion(), cfg.watch, cfg.recurrence);
       l.event = "turn_end";
       l.verdict = result.verdict;

@@ -103,7 +103,7 @@ takes NO further action on the session (no re-arm) — the human decides the
 
 - `LOOP_GUARD_REPORT_ONLY=1` — report-only stage: in scope, log + signal,
   zero actions. `=0` forces acting (the A2 lanes use this while the marker
-  stays in place). Also accepts the marker file
+  stays in place). Aliases: `1/on/true` and `0/off/false`. Also accepts the marker file
   `~/.pi/agent/extensions/loop-guard/report-only` — REQUIRED CHANNEL for
   spawned subagent lanes, because lane env is the multiplexer pane env +
   spawner prefix, NOT the spawning session's env (empirical:
@@ -111,6 +111,11 @@ takes NO further action on the session (no re-arm) — the human decides the
 - `LOOP_GUARD_SELF_BREAK=1` (or marker `self-break`) — A1.4 kill-test: the
   detector "build" is broken on purpose; the handler must log the error and
   the lane must complete normally (fail-open proof).
+- `LOOP_GUARD_SIGNAL=<path>` / `LOOP_GUARD_STATE=<path>` — where the run's
+  signal block / post-mortem records are written (test hooks: the A2 oracle
+  points both at its own tree so a review-worktree run never touches the
+  owner's live extension dir; the run-local evidence is the per-run slice
+  copied into the run dir).
 
 ## Log format (`loop-guard.log`, one JSON line per event)
 
@@ -134,17 +139,28 @@ decision is the only record there).
 - `bash tools/loop-guard/check-ws2.sh` — the A1 oracle (report-only lanes,
   bait, kill-test, fail-capable, no `/dev/fd` dependency).
 - `bash tools/loop-guard/check-ws3.sh` — the A2 oracle: runs the full acting
-  lane set itself (deterministic scripted models; A2.1 nudge + recover,
-  A2.1c burn-watcher, A2.2 escalation, A2.3 no-nudge, A2.4/4b clean controls
-  incl. a healthy thinking+tool lane, A2.5 scope split, A2.6 env override,
-  A2.7 no-compliance) and asserts cut observables, nudge prose VERBATIM in
-  the session after the aborted partial, exactly-one-nudge, fail-open,
-  zero-actions-on-clean, signal semantics, the predicate selftest (5
-  vectors), and its own fail-capability (mutated artifacts go RED).
+  lane set itself (14 deterministic scripted-model lanes; A2.1 nudge +
+  recover, A2.1c burn-watcher, A2.1d the cut that LOSES the race (the nudge
+  must not depend on truncation), A2.2 escalation, A2.3 no-nudge, A2.4/4b
+  clean controls incl. a healthy thinking+tool lane, A2.4c the 4-tile E5
+  midstream boundary (4× must NOT cut), A2.5 scope split, A2.6 env override,
+  A2.7 no-compliance) and asserts cut observables, the midstream R1 x5
+  threshold pin, nudge prose VERBATIM in the session after the aborted
+  partial, exactly-one-nudge, fail-open, zero-actions-on-clean, the
+  per-run post-mortem state sequences (clean lanes append NOTHING), signal
+  semantics, four selftests (predicate 5 vectors; bait<->real-detector incl.
+  the 4-tile CLEAN boundary; decision rule 7 vectors; action-gate 6 vectors
+  + wiring pin), and its own fail-capability (8 mutated artifacts go RED).
 - `node --experimental-strip-types tools/loop-guard/predicate-selftest.mts`
   — the dual-signal subagent predicate (D-ag F-4): env-only → signal A;
   absolute-path-only → signal B; neither → off; plus the unresolved-`~`
   trap and the precedence pin.
+- `node --experimental-strip-types tools/loop-guard/action-gate-selftest.mts`
+  — the exported pure action gate (the fail-open/no-re-arm direction + the
+  no-double-action conditions): 6 vectors + a wiring pin that both guard
+  sites in index.ts route through the predicate. The fail-open direction has
+  no lane shape that can exercise it (an abort ends the run), so the vectors
+  are the test.
 
 ## Owner enablement (the flip)
 
