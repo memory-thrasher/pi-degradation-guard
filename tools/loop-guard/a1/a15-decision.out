@@ -1,0 +1,17 @@
+(node:3555995) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/index.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/sid/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok    V1 absent: scan={found:false,distance:-1}
+ok    V1 absent: decide → nudge
+ok    V2 in-window: scan found=true, distance=2
+ok    V2 in-window: decide → abort (fail open, no second nudge)
+ok    V3 distance: found
+ok    V3 distance: exact math (distance=33, want=33; charsSince=131)
+ok    V4 recurrence<0: decide → abort (no nudge at all)
+ok    V5 window-expired: prose outside the window → not found (re-nudge allowed)
+ok    V5 window-expired: decide → nudge (a degeneration > N tokens after the last nudge)
+ok    V6 escaped-prose: stored form == needle form (the assumption under test)
+ok    V6 escaped-prose: scan found the escaped-in-file nudge prose
+ok    V7 null-file: fail-open (nudge, not abort — safe direction for a rate limiter)
+DECISION-SELFTEST: GREEN (7 vectors)

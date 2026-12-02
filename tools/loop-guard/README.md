@@ -3,11 +3,14 @@
 In-harness degradation guard for pi. Plan of record:
 `~/projects/pi/plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md`.
 
-**Current state (Wave 2 banked, 2026-11-07): report-only wiring.** The guard
-detects, computes the would-be decision, and logs. It does NOT act (no cut,
-no nudge, no abort) — the action path lands in WS3. Shipped config is
-`degradation_watch: "off"`; the owner's flip to `on`/`subagents` is the
-single enablement gate after A1+A2 are green.
+**Current state (WS3 action path implemented, pending bank): the guard acts.**
+On a per-turn degeneration it CUTS (midstream for the thinking class, turn
+boundary for R5) and executes the §3.4 decision: nudge (prose sent from the
+aborted run's `agent_settled`) or abort (reloop → fail open and loudly). Both
+oracles are green: A1 (report-only, banked) + A2 (acting). The owner's
+`report-only` marker is still in place (the test channel); the flip to acting
+removes it. Shipped config is `degradation_watch: "off"`; the owner's flip to
+`on`/`subagents` is the single enablement gate.
 
 ## What it detects (pure module: `detector.ts`, behavior-identical port of
 `tools/k2-loop-test/detect.py`; differential-tested)
@@ -68,10 +71,39 @@ Token distances are **approximate** (4 chars/token, 2× scan margin). The
 window is a rate limit, not a security boundary — the escape hatch is that the
 prose is user-configurable.
 
+## Action path (WS3)
+
+The action trigger is the PER-TURN DELTA (a rule firing on this turn), never
+the cumulative session verdict — acting on residue would re-fire on every
+later turn, including the nudge's own response turn (self-amplification).
+R1/R2/R4/R5 action-trigger; R3 never does (including the guard's own aborted
+turns).
+
+- **Cut.** Thinking class: MIDSTREAM — `ctx.abort()` scheduled outside the
+  `message_update` delivery stack when (a) the in-flight thinking's most
+  common 30-char tile reaches ≥ 5 (E5: legit peaked at 4×) or (b) thinking
+  passes 4,000 chars with no toolCall and no visible text yet (E15: legit
+  peak 3,265). R5 (any toolUse-ending turn): boundary — the abort prevents
+  the next iteration from starting. A turn that already ended naturally needs
+  no cut; the session is idle at `agent_settled`.
+- **Nudge.** The configured prose, VERBATIM (no `expandPromptTemplates` —
+  prose, not a command), sent from the aborted run's `agent_settled` handler
+  — the verified send point (E17: a `turn_end`-boundary send is silently
+dropped; banked negative control).
+- **Abort (reloop).** Nudge prose already in the `recurrence` window → cut +
+  loud, no second nudge. **Fail open and loudly**: after an abort the guard
+takes NO further action on the session (no re-arm) — the human decides the
+  next step.
+- **`recurrence < 0`** → every degeneration goes straight to the abort
+  behavior (no nudge at all).
+- Post-mortem action records append to `~/.pi/agent/extensions/loop-guard/loop-guard-state.json` —
+  NEVER consulted for decisions (D-p).
+
 ## Test hooks (not product config)
 
 - `LOOP_GUARD_REPORT_ONLY=1` — report-only stage: in scope, log + signal,
-  zero actions. Also accepts the marker file
+  zero actions. `=0` forces acting (the A2 lanes use this while the marker
+  stays in place). Also accepts the marker file
   `~/.pi/agent/extensions/loop-guard/report-only` — REQUIRED CHANNEL for
   spawned subagent lanes, because lane env is the multiplexer pane env +
   spawner prefix, NOT the spawning session's env (empirical:
@@ -82,12 +114,17 @@ prose is user-configurable.
 
 ## Log format (`loop-guard.log`, one JSON line per event)
 
-`{ts, pi_version, watch, session, event, verdict, rules, stats, action,
-nudge_distance_tokens, detail}` — `rules` maps each FIRED rule id to its
-trigger detail (unfired omitted); `stats` = numbers (disjoint from rules);
-`action` ∈ {none, nudge, abort} — **Wave 2 always `none`**; `detail` = one
-human line naming what fired ("" when CLEAN). `event` ∈ {load, turn_end,
-error}. Out-of-scope instances log NOTHING.
+`{ts, pi_version, watch, recurrence, session, event, verdict, rules, stats,
+action, nudge_distance_tokens, detail}` — `rules` maps each FIRED rule id to
+its trigger detail (unfired omitted); `stats` = numbers (disjoint from
+rules); `action` ∈ {none, nudge, abort}; `detail` = one human line naming
+what fired ("" when CLEAN). `event` ∈ {load, turn_end, midstream-cut,
+nudge-sent, fail-open, error}. Out-of-scope instances log NOTHING.
+
+The signal block (`loop-guard-signal.txt`) is the session's LAST ACTION
+DECISION: in acting mode, passive residue lines (action=none) do not
+overwrite an action signal; report-only mode always writes (the computed
+decision is the only record there).
 
 ## Verification
 
@@ -96,9 +133,35 @@ error}. Out-of-scope instances log NOTHING.
   `stateResult(fold(lines)) === evaluate(lines)` on every fixture).
 - `bash tools/loop-guard/check-ws2.sh` — the A1 oracle (report-only lanes,
   bait, kill-test, fail-capable, no `/dev/fd` dependency).
+- `bash tools/loop-guard/check-ws3.sh` — the A2 oracle: runs the full acting
+  lane set itself (deterministic scripted models; A2.1 nudge + recover,
+  A2.1c burn-watcher, A2.2 escalation, A2.3 no-nudge, A2.4/4b clean controls
+  incl. a healthy thinking+tool lane, A2.5 scope split, A2.6 env override,
+  A2.7 no-compliance) and asserts cut observables, nudge prose VERBATIM in
+  the session after the aborted partial, exactly-one-nudge, fail-open,
+  zero-actions-on-clean, signal semantics, the predicate selftest (5
+  vectors), and its own fail-capability (mutated artifacts go RED).
+- `node --experimental-strip-types tools/loop-guard/predicate-selftest.mts`
+  — the dual-signal subagent predicate (D-ag F-4): env-only → signal A;
+  absolute-path-only → signal B; neither → off; plus the unresolved-`~`
+  trap and the precedence pin.
+
+## Owner enablement (the flip)
+
+1. Remove the report-only test marker:
+   `rm ~/.pi/agent/extensions/loop-guard/report-only`
+   (confirm no `self-break` marker exists).
+2. Flip the watch: `/degradation watch on persist` (or `subagents`) — or set
+   `degradation_watch` in `config.json`, or `DEGRADATION_WATCH=on` in the
+   lane env. Verify with `/degradation status` (shows `mode=acting`).
+3. Watch the log for the first hour:
+   `tail -f ~/.pi/agent/extensions/loop-guard/loop-guard.log`.
 
 ## Rollback
 
-Remove `~/.pi/agent/extensions/loop-guard/` (or set `degradation_watch:
-"off"`), and drop the `subagentExtensions` line from the
-pi-interactive-subagents config. No other system depends on it.
+Immediate: `/degradation watch off persist` (or `degradation_watch: "off"`
+in config.json) — the guard goes out of scope everywhere, zero work per turn.
+Full: remove `~/.pi/agent/extensions/loop-guard/` and drop the
+`subagentExtensions` line from the pi-interactive-subagents config. No other
+system depends on it. The watchdog (E9) remains as the independent backstop
+in either case.

@@ -271,6 +271,21 @@ function mostCommonOne(units: string[]): { n: number; tile: string } | null {
   return best ? { n: best.n, tile: best.tile } : null;
 }
 
+// (WS3) exported for the mid-stream cut trigger: the most-common 30-char tile
+// of a (possibly in-flight) thinking block, detect.py's unit split exactly
+// (non-overlapping, from offset 0). NO 300-char gate here — the reference
+// gate applies to the POST-HOC evaluation (a block that completes is > 300
+// chars once 5+ tiles are in); the mid-stream trigger may fire earlier by
+// design (plan §3.3: monotonic within a block ⇒ any mid-stream fire implies
+// the post-hoc fire; E5: legit peaked at 4× vs the 5× trigger).
+export function mostCommonTile(text: string): { n: number; tile: string } | null {
+  if (text.length < 30) return null;
+  const units: string[] = [];
+  for (let i = 0; i < text.length - 30; i += 30) units.push(text.slice(i, i + 30));
+  if (!units.length) return null;
+  return mostCommonOne(units);
+}
+
 // analyze() is the per-message projection of fold() — one code path for the
 // per-message rules, so batch and incremental cannot drift.
 function analyze(lines: string[]) {

@@ -1,15 +1,35 @@
-// loop-guard — in-harness degradation guard. Wave 2 (WS2): REPORT-ONLY WIRING.
-// Plan of record: ~/projects/pi/plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md (v1.13.6)
+// loop-guard — in-harness degradation guard.
+// Wave 2 (WS2): REPORT-ONLY WIRING. Wave 3 (WS3): ACTION PATH (nudge/abort).
+// Plan of record: ~/projects/pi/plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md (v1.13.15)
 //
 // What this wave does: config (3 keys + env overrides + /degradation command),
 // per-instance scope self-detection (dual-signal predicate, D-ae/D-ag),
 // turn_end handler driving the PURE incremental detector (detector.ts,
 // plan §3.3 — O(1) per turn, never a whole-session re-evaluation), the §3.4
-// decision rule (computed, never executed), logging (§3.5), and fail-open
-// guards. ZERO ACTIONS: no ctx.abort(), no pi.sendUserMessage — that is WS3.
+// decision rule, logging (§3.5), and fail-open guards.
+//
+// WS3 action path (plan §3.4, owner-directed D-x/D-z; mechanics live-verified
+// E16/E17, cut-trigger safety E15): on a PER-TURN degeneration (R1∨R2∨R4∨R5 —
+// R3 never action-triggers, including the guard's own aborted turns): derive
+// the decision by scanning the session file for an EXACT copy of the
+// configured nudge prose in the last `recurrence` tokens (no stored budget),
+// CUT (ctx.abort() — mid-stream for the thinking class per the §3.3 triggers,
+// boundary for R5), and — if no nudge is in the window — send the prose from
+// the agent_settled handler of the aborted run (E17: the turn_end-boundary
+// send is silently dropped; the settled send is the verified hinge). A nudge
+// in the window → abort + "fail open and loudly" (no further action on the
+// session). The cumulative stateResult verdict is the SESSION-level record;
+// the action trigger is the PER-TURN delta (a run that already degenerated
+// must not re-fire on every later turn — no self-amplification).
 //
 // Test hooks (NOT product config values):
 //   LOOP_GUARD_REPORT_ONLY=1  — report-only stage: log + signal, zero actions.
+//                                ("0" forces acting — the A2 lanes act while
+//                                the owner's marker file stays in place.)
+//   LOOP_GUARD_SIGNAL=<path>  — where the run-local signal block is written
+//                                (default: the §3.5 shared path). Test hook:
+//                                the A2 oracle points it at its own tree so a
+//                                worktree run never touches main-repo state.
 //   LOOP_GUARD_SELF_BREAK=1   — A1.4 kill-test: the detector "build" is broken;
 //                                the handler must log the error and pass through.
 // Both also accept a marker file next to this extension (<extdir>/report-only,
@@ -29,7 +49,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { initialDetState, stateResult, update, type DetState } from "./detector.ts";
+import { initialDetState, mostCommonTile, stateResult, update, type DetState } from "./detector.ts";
 
 // The extension dir is plan-pinned (~/.pi/agent/extensions/loop-guard) and
 // this file is loaded through a symlink from that dir (D-ab record-of-truth
@@ -39,8 +59,22 @@ const CONFIG_PATH = path.join(EXT_DIR, "config.json");
 const LOG_PATH = path.join(EXT_DIR, "loop-guard.log");
 const REPORT_ONLY_MARKER = path.join(EXT_DIR, "report-only");
 const SELF_BREAK_MARKER = path.join(EXT_DIR, "self-break");
-// §3.5 — last-action block, same convention as the existing watch-gemma-signal.txt
-const SIGNAL_PATH = "/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt";
+// §3.5 — last-action block, same convention as the existing watch-gemma-signal.txt.
+// Test-hook override (LOOP_GUARD_SIGNAL) so an A2 oracle run from a review
+// worktree writes its signal inside its own tree (worktree-target safety,
+// D-af F-1 class: an oracle must test the tree it lives in).
+const SIGNAL_PATH =
+  process.env.LOOP_GUARD_SIGNAL || "/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt";
+// §3.4 — append-only POST-MORTEM action record ({ts, watch, rules, action,
+// nudge_distance_tokens, reason}) — never consulted for decisions (D-p pin).
+const STATE_PATH = path.join(EXT_DIR, "loop-guard-state.json");
+
+// (WS3 §3.3, E15-safe) mid-stream cut triggers, both measured on the
+// in-flight assistant message: the clean-lane corpus (e8a0bdcc, 136 turns)
+// peaked at 3,265 thinking chars (0 turns > 4000) and 4× tile repeats
+// (0 blocks at 5×) — the triggers sit above the legit peaks.
+const BURN_MIDSTREAM_CHARS = 4000;
+const R1_TILE_MIDSTREAM = 5;
 
 // Token approximation for the derived-state window (README documents it): the
 // window is a rate limit, not a security boundary; 4 chars/token with a 2x
@@ -142,14 +176,24 @@ function effectiveCfg(): { cfg: Cfg; sources: Record<string, string>; errors: st
 
 // ---------- scope: per-instance self-detection (dual signal, D-ae/D-ag) ----------
 
-function isSubagentInstance(): { yes: boolean; signal: "env" | "session-path" | "none" } {
-  if (process.env.PI_SUBAGENT_NAME) return { yes: true, signal: "env" };
+// (D-ag F-4) exported pure form — the predicate's 3-vector selftest runs
+// THIS code (env-only / absolute-path-only / neither), not a re-implementation.
+export function isSubagentInstancePure(
+  envName: string | undefined,
+  sessionFile: string | undefined,
+  homedir: string,
+): { yes: boolean; signal: "env" | "session-path" | "none" } {
+  if (envName) return { yes: true, signal: "env" };
   // Signal B — the resolved ABSOLUTE form (D-ag F-4): a literal "~" match
   // against a real (absolute) session path would silently kill this signal.
-  const sp = process.env.PI_SESSION_FILE ?? process.env.PI_SESSION ?? "";
-  const prefix = path.join(os.homedir(), ".pi", "subagent-sessions") + path.sep;
+  const sp = sessionFile ?? "";
+  const prefix = path.join(homedir, ".pi", "subagent-sessions") + path.sep;
   if (sp.startsWith(prefix)) return { yes: true, signal: "session-path" };
   return { yes: false, signal: "none" };
+}
+
+function isSubagentInstance(): { yes: boolean; signal: "env" | "session-path" | "none" } {
+  return isSubagentInstancePure(process.env.PI_SUBAGENT_NAME, process.env.PI_SESSION_FILE ?? process.env.PI_SESSION, os.homedir());
 }
 
 function safeExists(p: string): boolean {
@@ -161,7 +205,13 @@ function safeExists(p: string): boolean {
 }
 
 function reportOnlyHook(): boolean {
-  return process.env.LOOP_GUARD_REPORT_ONLY === "1" || safeExists(REPORT_ONLY_MARKER);
+  // (D-ar) explicit env override beats the marker: "1"=force report-only,
+  // "0"=force acting (the A2 test scope acts while the owner's marker file
+  // stays in place until the flip), unset = marker decides (WS2 behavior).
+  const env = process.env.LOOP_GUARD_REPORT_ONLY;
+  if (env === "1" || env === "on" || env === "true") return true;
+  if (env === "0" || env === "off" || env === "false") return false;
+  return safeExists(REPORT_ONLY_MARKER);
 }
 function selfBreak(): boolean {
   return process.env.LOOP_GUARD_SELF_BREAK === "1" || safeExists(SELF_BREAK_MARKER);
@@ -189,7 +239,7 @@ function appendLog(line: Record<string, unknown>): void {
   }
 }
 
-function baseLine(session: string, piVersion: string, watch: WatchValue): Record<string, unknown> {
+function baseLine(session: string, piVersion: string, watch: WatchValue, recurrence: number): Record<string, unknown> {
   return {
     ts: new Date().toISOString(),
     pi_version: piVersion,
@@ -201,8 +251,20 @@ function baseLine(session: string, piVersion: string, watch: WatchValue): Record
     stats: {},
     action: "none",
     nudge_distance_tokens: -1,
+    // (WS3 A2.6) the effective recurrence rides on every line — the
+    // DEGRADATION_NUDGE_RECURRENCE override is visible in the log
+    recurrence,
     detail: "",
   };
+}
+
+// §3.4 — append-only post-mortem action record; NEVER consulted for decisions
+function appendPostMortem(rec: Record<string, unknown>): void {
+  try {
+    fs.appendFileSync(STATE_PATH, JSON.stringify(rec) + "\n");
+  } catch {
+    /* best-effort; the log line is the record */
+  }
 }
 
 // pi_version: env override, else the package.json nearest the pi entry point,
@@ -328,20 +390,21 @@ function statsMap(fired: Record<string, boolean>, det: DetState): Record<string,
 
 // ---------- signal file (last-action block, §3.5, <= 8 lines) ----------
 
-function writeSignal(line: Record<string, unknown>, dec: { would: "nudge" | "abort"; reason: string } | null, mode: string): void {
+function writeSignal(line: Record<string, unknown>, dec: { would: "nudge" | "abort"; reason: string } | null, mode: string, actionTaken: string): void {
   try {
     const rules = (line.rules as Record<string, string>) ?? {};
     const ruleStr = Object.entries(rules)
       .map(([k, v]) => `${k} ${v}`)
       .join("; ");
+    const reloop = line.action === "abort" && dec && /in window/.test(dec.reason);
     const block = [
       `loop-guard signal ${line.ts}`,
       `session: ${line.session}`,
       `verdict: DEGENERATE (rules: ${ruleStr || "none"})`,
       `watch: ${line.watch}   mode: ${mode}   pi: ${line.pi_version}`,
-      `action taken: log (report-only)   would: ${dec ? dec.would : "n/a"}   ${dec ? dec.reason : ""}`,
+      `action taken: ${actionTaken}   would: ${dec ? dec.would : "n/a"}   ${dec ? dec.reason : ""}`,
       `nudge_distance_tokens: ${line.nudge_distance_tokens}`,
-      `reloop: ${dec && dec.would === "abort" && /in window/.test(dec.reason) ? "true" : "false"}`,
+      `reloop: ${reloop ? "true" : "false"}`,
       `log: ${LOG_PATH}`,
     ];
     fs.mkdirSync(path.dirname(SIGNAL_PATH), { recursive: true });
@@ -349,6 +412,20 @@ function writeSignal(line: Record<string, unknown>, dec: { would: "nudge" | "abo
   } catch {
     /* signal write is best-effort; the log line is the record */
   }
+}
+
+// (WS3) per-turn fire delta: the action path triggers on THIS turn's
+// degeneration, not on the cumulative session verdict (which stays
+// DEGENERATE after the first fire — acting on that would re-fire on every
+// later turn, including the nudge's own response turn: self-amplification).
+function firedThisTurn(before: DetState, after: DetState): { R1: boolean; R2: boolean; R4: boolean; R5: boolean; any: boolean } {
+  const R1 = after.reps.length > before.reps.length;
+  const R2 = after.stalls.length > before.stalls.length;
+  const R4 = after.burns.length > before.burns.length;
+  // R5: a (cmdKey,result) pair was added this turn (prev changed) and the
+  // run is >= 5 — first reach (run 4→5) and re-reach (run 5→6, escalation)
+  const R5 = after.prev !== before.prev && after.r5_run >= 5;
+  return { R1, R2, R4, R5, any: R1 || R2 || R4 || R5 };
 }
 
 // ---------- extension ----------
@@ -359,6 +436,41 @@ export default function loopGuard(pi: any, _init: any) {
   // beyond the current verdict.
   let detState: DetState = initialDetState();
 
+  // ---------- WS3 action-path state (per process = per session) ----------
+  // pendingAction: set at the cut (midstream or boundary), consumed at the
+  // agent_settled of the aborted run (the verified send point, E17).
+  let pendingAction: {
+    kind: "nudge" | "abort";
+    reason: string;
+    rule: string;
+    distance: number;
+    ts: number;
+    session: string;
+    cutKind: "midstream" | "boundary" | "none";
+    prose: string;
+    watch: WatchValue;
+    recurrence: number;
+    rules: Record<string, string>;
+  } | null = null;
+  // "Fail open and loudly" (owner): after an abort the guard takes NO further
+  // action on that session — the human decides the next step.
+  const failOpenSessions = new Set<string>();
+  // The signal block is the session's LAST ACTION DECISION (the watchdog /
+  // operator surface): once an action has been recorded, passive residue
+  // lines (action=none) no longer overwrite it. Report-only mode always
+  // writes (the computed decision is the only record there).
+  let lastSignalActioned = false;
+  // set on any cut; cleared on the next message_start (no double action on the
+  // aborted message's own turn_end — E17(3): the boundary abort adds an extra
+  // turn_end with empty content whose cumulative verdict is still DEGENERATE)
+  let actedThisTurn = false;
+  // midstream watcher state for the CURRENT assistant message (reset on
+  // message_start): cumulative thinking chars + longest block's text, and the
+  // "no tool/text yet" precondition of the burn watcher.
+  let mid: { thinking: number; thinkingText: string; text: number; tool: boolean; cut: boolean } = {
+    thinking: 0, thinkingText: "", text: 0, tool: false, cut: false,
+  };
+
   const safeHandler = (name: string, fn: (e: any, ctx: any) => void) => (e: any, ctx: any) => {
     try {
       fn(e, ctx);
@@ -367,7 +479,7 @@ export default function loopGuard(pi: any, _init: any) {
       // The error line carries the REAL session label so per-session snapshots
       // (A1.4 kill-test) can attribute it. sessionLabel never throws.
       try {
-        const l = baseLine(sessionLabel(ctx), piVersion(), "off");
+        const l = baseLine(sessionLabel(ctx), piVersion(), "off", 0);
         l.event = "error";
         l.detail = `${name}: ${(err as Error)?.message ?? String(err)}`;
         appendLog(l);
@@ -382,10 +494,110 @@ export default function loopGuard(pi: any, _init: any) {
     const { cfg } = effectiveCfg();
     const scope = scopeFor(cfg, hook);
     if (!scope.on) return; // out of scope: zero log lines (A2.5)
-    const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch);
+    const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch, cfg.recurrence);
     l.event = "load";
     l.detail = `loop-guard loaded: mode=${scope.mode}; ${scope.reason}`;
     appendLog(l);
+  }));
+
+  // ---------- WS3: per-turn state reset ----------
+  pi.on("message_start", safeHandler("message_start", (_e: any, ctx: any) => {
+    actedThisTurn = false;
+    mid = { thinking: 0, thinkingText: "", text: 0, tool: false, cut: false };
+  }));
+
+  // ---------- WS3: MIDSTREAM CUT WATCHER (plan §3.3; E15-safe; acting only) ----------
+  // Two live cut triggers on the in-flight assistant message:
+  //   R1 attractor: most-common 30-char tile of the thinking block reaches >= 5
+  //                 (monotonic within a block ⇒ any midstream fire implies the
+  //                 post-hoc fire; E5: legit peaked at 4×);
+  //   burn watcher (R4 class): thinking > 4000 chars, no toolCall yet, no
+  //                 visible text yet (E15: legit peak 3,265 chars — 27% below).
+  // Cut = ctx.abort() scheduled OUTSIDE the message_update delivery stack
+  // (WS0 probe mechanics). The nudge (if the decision says nudge) is sent
+  // from agent_settled of the aborted run — never from here (E17 negative
+  // control: the turn_end-boundary send is silently dropped).
+  pi.on("message_update", safeHandler("message_update", (e: any, ctx: any) => {
+    if (reportOnlyHook()) return; // report-only stage: the watcher is fully inert
+    const m = e?.message;
+    if (m?.role !== "assistant") return;
+    // Fail-open is absolute: once the guard has ABORTED this session it takes
+    // NO further action on it (no re-arm — the human decides the next step).
+    if (failOpenSessions.has(sessionLabel(ctx))) return;
+    const c = Array.isArray(m.content) ? m.content : [];
+    let thinking = 0;
+    let thinkingText = "";
+    let text = 0;
+    let tool = false;
+    for (const x of c) {
+      const k = x?.type;
+      if (k === "thinking") {
+        const t = typeof x.thinking === "string" ? x.thinking : "";
+        thinking += t.length;
+        if (t.length >= thinkingText.length) thinkingText = t;
+      } else if (k === "text") {
+        text += typeof x.text === "string" ? x.text.length : 0;
+      } else if (k === "toolCall") {
+        tool = true;
+      }
+    }
+    mid = { thinking, thinkingText, text, tool, cut: mid.cut };
+    if (mid.cut || tool || text > 0 || thinking <= 30) return;
+    const w = mostCommonTile(thinkingText);
+    let rule = "";
+    let ruleKey = "";
+    let stats: Record<string, unknown> = {};
+    if (w && w.n >= R1_TILE_MIDSTREAM) {
+      ruleKey = "R1";
+      rule = `R1 attractor x${w.n} '${w.tile.slice(0, 50)}' (midstream)`;
+      stats = { r1_max: w.n };
+    } else if (thinking > BURN_MIDSTREAM_CHARS) {
+      ruleKey = "R4";
+      rule = `burn ${thinking} chars (midstream watcher: no tool/text yet)`;
+      stats = { r4_chars: thinking };
+    }
+    if (!rule) return;
+    const label = sessionLabel(ctx);
+    const { cfg } = effectiveCfg();
+    const sessFile: string | null = (() => {
+      try {
+        return ctx?.sessionManager?.getSessionFile?.() ?? null;
+      } catch {
+        return null;
+      }
+    })();
+    const scan = scanNudgeProse(sessFile, cfg.prompt, cfg.recurrence);
+    const dec = decide(cfg, scan);
+    const rules = { [ruleKey]: rule };
+    const l = baseLine(label, piVersion(), cfg.watch, cfg.recurrence);
+    l.event = "midstream-cut";
+    l.verdict = "DEGENERATE";
+    l.rules = rules;
+    l.stats = stats;
+    l.action = dec.would;
+    l.nudge_distance_tokens = dec.would === "nudge" ? -1 : scan.distance;
+    l.detail = rule + "; " + dec.reason + (dec.would === "abort" && scan.found ? " (reloop — fail open and loudly)" : "");
+    appendLog(l);
+    writeSignal(l, dec, "acting", dec.would === "nudge" ? "nudge (prose sent from agent_settled)" : "abort (no second nudge — fail open)");
+    lastSignalActioned = true;
+    pendingAction = {
+      kind: dec.would, reason: dec.reason, rule, distance: scan.distance, ts: Date.now(),
+      session: label, cutKind: "midstream", prose: cfg.prompt, watch: cfg.watch,
+      recurrence: cfg.recurrence, rules,
+    };
+    appendPostMortem({ ts: l.ts, watch: cfg.watch, rules, action: dec.would, nudge_distance_tokens: l.nudge_distance_tokens, reason: `midstream cut: ${rule}; ${dec.reason}` });
+    actedThisTurn = true;
+    mid.cut = true;
+    const cutCtx = ctx;
+    // E15/E16: scheduled OUTSIDE the delivery stack (the WS0 probe's mechanics)
+    setTimeout(() => {
+      try {
+        cutCtx?.abort?.();
+      } catch {
+        /* fail-open: if the cut is unavailable the turn ends naturally; the
+           nudge path still runs at agent_settled (the WS0 probe's fallback) */
+      }
+    }, 50);
   }));
 
   pi.on("turn_end", safeHandler("turn_end", (e: any, ctx: any) => {
@@ -399,19 +611,21 @@ export default function loopGuard(pi: any, _init: any) {
     const scope = scopeFor(cfg, hook);
     if (!scope.on) return; // out of scope: zero log lines, zero work
     for (const errLine of errors) {
-      const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch);
+      const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch, cfg.recurrence);
       l.event = "error";
       l.detail = errLine;
       appendLog(l);
     }
     // Incremental update — O(1) per turn (plan §3.3). The pure detector is
     // driven on (event.message, event.toolResults); no whole-session re-scan.
+    const before = detState;
     detState = update(
       detState,
       e?.message ?? null,
       Array.isArray(e?.toolResults) ? e.toolResults : [],
     );
     const result = stateResult(detState);
+    const label = sessionLabel(ctx);
     const sessFile: string | null = (() => {
       try {
         return ctx?.sessionManager?.getSessionFile?.() ?? null;
@@ -419,32 +633,124 @@ export default function loopGuard(pi: any, _init: any) {
         return null;
       }
     })();
-    let dec: { would: "nudge" | "abort"; reason: string } | null = null;
-    let detail = "";
     if (result.verdict === "DEGENERATE") {
       const scan = scanNudgeProse(sessFile, cfg.prompt, cfg.recurrence);
-      dec = decide(cfg, scan);
+      const dec = decide(cfg, scan);
       const rules = rulesMap(result.fired, detState);
-      detail =
-        Object.entries(rules)
-          .map(([k, v]) => `${k} ${v}`)
-          .join("; ") + `; would: ${dec.would} (${dec.reason}) [report-only: computed, not executed]`;
-      const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch);
+      const ruleStr = Object.entries(rules).map(([k, v]) => `${k} ${v}`).join("; ");
+      const perTurn = firedThisTurn(before, detState);
+      // The action trigger is the PER-TURN delta (see firedThisTurn). The
+      // cumulative session verdict stays DEGENERATE after the first fire —
+      // acting on it would re-fire on every later turn, including the nudge's
+      // own response turn (no self-amplification; the owner's principle).
+      const canAct = scope.mode === "acting" && perTurn.any && !pendingAction && !actedThisTurn && !failOpenSessions.has(label);
+      const l = baseLine(label, piVersion(), cfg.watch, cfg.recurrence);
       l.event = "turn_end";
       l.verdict = result.verdict;
       l.rules = rules;
       l.stats = statsMap(result.fired, detState);
-      l.action = "none";
-      l.nudge_distance_tokens = scan.distance;
-      l.detail = detail;
-      appendLog(l);
-      writeSignal(l, dec, scope.mode);
+      if (canAct) {
+        // WS3 action path (plan §3.4): CUT + decision.
+        // R5 (and any toolUse-ending turn) is inherently cross-turn: the cut
+        // prevents the NEXT iteration from starting. A turn that already ended
+        // naturally (stop/length) needs no cut — the run is settling and the
+        // session is idle at agent_settled, where the nudge is sent.
+        let cutKind: "boundary" | "none" = "none";
+        if (e?.message?.stopReason === "toolUse") {
+          try {
+            ctx.abort();
+            cutKind = "boundary";
+          } catch {
+            /* fail-open: the nudge path still runs at agent_settled */
+          }
+        }
+        pendingAction = {
+          kind: dec.would, reason: dec.reason, rule: ruleStr, distance: scan.distance, ts: Date.now(),
+          session: label, cutKind, prose: cfg.prompt, watch: cfg.watch,
+          recurrence: cfg.recurrence, rules,
+        };
+        actedThisTurn = true;
+        l.action = dec.would;
+        l.nudge_distance_tokens = dec.would === "nudge" ? -1 : scan.distance;
+        l.detail = ruleStr + `; cut: ${cutKind}; ` + dec.reason + (dec.would === "abort" && scan.found ? " (reloop — fail open and loudly)" : "");
+        appendLog(l);
+        writeSignal(l, dec, "acting", dec.would === "nudge" ? "nudge (prose sent from agent_settled)" : "abort (no second nudge — fail open)");
+        lastSignalActioned = true;
+        appendPostMortem({ ts: l.ts, watch: cfg.watch, rules, action: dec.would, nudge_distance_tokens: l.nudge_distance_tokens, reason: `turn_end cut (${cutKind}): ${ruleStr}; ${dec.reason}` });
+      } else {
+        l.action = "none";
+        l.nudge_distance_tokens = scan.distance;
+        if (scope.mode === "acting") {
+          l.detail = perTurn.any
+            ? pendingAction
+              ? "cut already taken midstream (no double action)"
+              : actedThisTurn
+                ? "already acted this turn (no double action)"
+                : "fail-open: no further guard action after an earlier abort"
+            : "no per-turn fire (session-level residue only; the action trigger is the per-turn delta)";
+        } else {
+          l.detail = ruleStr + `; would: ${dec.would} (${dec.reason}) [report-only: computed, not executed]`;
+        }
+        appendLog(l);
+        if (scope.mode !== "acting" || !lastSignalActioned) {
+          writeSignal(l, dec, scope.mode, scope.mode === "acting" ? "none (no action this turn)" : "log (report-only)");
+        }
+      }
       return;
     }
-    const l = baseLine(sessionLabel(ctx), piVersion(), cfg.watch);
+    const l = baseLine(label, piVersion(), cfg.watch, cfg.recurrence);
     l.event = "turn_end";
     l.verdict = result.verdict;
     appendLog(l);
+  }));
+
+  // ---------- WS3: agent_settled — the VERIFIED send point (E17) ----------
+  // "runs requested here start after all settled handlers finish" — the only
+  // boundary where a post-abort send starts a fresh turn (the turn_end-boundary
+  // send is silently dropped; banked negative control). Also the confirmation
+  // point for the abort ("fail open and loudly": beyond the abort the guard
+  // takes NO further action on the session).
+  pi.on("agent_settled", safeHandler("agent_settled", (_e: any, _ctx: any) => {
+    if (!pendingAction) return; // settled for an unrelated reason — nothing owed
+    const p = pendingAction;
+    pendingAction = null;
+    const stale = Date.now() - p.ts > 120_000;
+    if (p.kind === "nudge" && !stale) {
+      const t0 = Date.now();
+      let sent = false;
+      let sendErr = "";
+      try {
+        // the configured prose VERBATIM — prose, NOT a command (no
+        // expandPromptTemplates); the model's next turn starts with it as the
+        // first new content after the cut (the owner's UI flow, mechanized)
+        pi.sendUserMessage(p.prose);
+        sent = true;
+      } catch (err) {
+        sendErr = String((err as Error)?.message ?? err);
+      }
+      const l = baseLine(p.session, piVersion(), p.watch, p.recurrence);
+      l.event = "nudge-sent";
+      l.action = "nudge";
+      l.nudge_distance_tokens = -1;
+      l.detail = sent
+        ? `nudge prose sent from agent_settled (${Date.now() - t0} ms; ${p.prose.length} chars verbatim; cut: ${p.cutKind})`
+        : `nudge send FAILED: ${sendErr}`;
+      appendLog(l);
+      appendPostMortem({ ts: l.ts, watch: p.watch, rules: p.rules, action: "nudge", nudge_distance_tokens: -1, reason: sent ? `nudge sent at settled (cut: ${p.cutKind})` : `nudge send failed: ${sendErr}` });
+    } else {
+      // abort (reloop or no-nudge mode) — or a stale pending nudge, which is
+      // dropped in the safe direction (no unverified nudge). Fail open loudly.
+      failOpenSessions.add(p.session);
+      const l = baseLine(p.session, piVersion(), p.watch, p.recurrence);
+      l.event = "fail-open";
+      l.action = "abort";
+      l.nudge_distance_tokens = p.kind === "abort" ? p.distance : -1;
+      l.detail = stale
+        ? "pending action stale at settled — dropped; fail open and loudly (no further guard action on this session)"
+        : `fail open and loudly: ${p.reason} — no further guard action on this session (the human decides the next step)`;
+      appendLog(l);
+      appendPostMortem({ ts: l.ts, watch: p.watch, rules: p.rules, action: "abort", nudge_distance_tokens: l.nudge_distance_tokens, reason: `abort confirmed at settled (cut: ${p.cutKind}); ${p.reason}` });
+    }
   }));
 
   // ---------- /degradation command (in-session configuration) ----------
@@ -463,7 +769,9 @@ export default function loopGuard(pi: any, _init: any) {
       `  report-only hook: ${reportOnlyHook()}`,
     ];
     if (errors.length) lines.push("  errors: " + errors.join(" | "));
-    lines.push("  (Wave 2: report-only wiring — the decision is computed and logged, never executed; nudge/abort land in WS3)");
+    lines.push(scope.mode === "acting"
+      ? "  (WS3: action path live — nudge/abort per the §3.4 decision rule)"
+      : "  (report-only stage — the decision is computed and logged, never executed)");
     return lines.join("\n");
   };
 

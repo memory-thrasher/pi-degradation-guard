@@ -1,0 +1,5 @@
+{
+  "degradation_watch": "off",
+  "degradation_nudge_recurrence": 20000,
+  "degradation_nudge_prompt": "You seem to be caught in a loop. Reassess your task and methodology to pursue it directly."
+}

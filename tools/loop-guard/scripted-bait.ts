@@ -18,17 +18,57 @@
  *   scripted/r5-loop — each turn: one bash toolCall `echo BAIT-CONSTANT-LOOP`
  *     (identical command → identical result). After 5 identical
  *     (cmd, result) pairs the guard's R5 rule (run >= 5) MUST fire. Then a
- *     text-only stop turn ends the lane.
+ *     text-only stop turn ends the lane. (WS3: A2.1b boundary nudge + A2.3
+ *     no-nudge mode; the natural stop turn becomes the nudge response.)
  *   scripted/r1-burn — one turn: a thinking block of 12× the same 30-char tile
  *     (360 chars > 300-char gate; 12 identical tiles >= 5) → the guard's R1
  *     verbatim-attractor rule MUST fire. Text-only stop ends the lane.
+ *     (The banked A1.3 model — its synchronous stream is left untouched.)
+ *   scripted/r1-recover (WS3 A2.1a) — first call: the burn turn (midstream cut
+ *     + nudge); once the nudge is in context: a COMPLIANT text stop turn.
+ *   scripted/r5-noncomply (WS3 A2.7) — 5 bait pairs (cut + nudge at the 5th);
+ *     the nudge is ANSWERED WITH TEXT ("Understood. I will continue as
+ *     before." — the no-compliance words) yet the SAME turn re-emits the
+ *     bait toolCall — the run continues and degenerates again (the real
+ *     no-compliance shape: acknowledging, then doing the same thing; a
+ *     text-only STOP answer would end the run and never produce the "next
+ *     degeneration" the oracle must see). The degeneration has the nudge
+ *     prose in history ⇒ the guard must ABORT (reloop), no second nudge,
+ *     fail-open.
+ *   scripted/r2-burnlong (WS3 A2.1c) — one turn: 6,000 chars of thinking in
+ *     all-UNIQUE 30-char tiles (R1 tile trigger cannot fire) → the SECOND
+ *     midstream trigger (burn watcher: > 4000 chars, no tool/text yet; E15
+ *     legit peak 3,265 — 46% below) must cut; the nudge response is a
+ *     compliant text stop.
+ *   scripted/r1-burn-slow (WS3 A2.2) — the slow-streamed burn that NEVER
+ *     complies (the escalation model: nudge → re-burn → ABORT).
+ *   scripted/clean-think (WS3 A2.4b) — a HEALTHY lane under acting watch: a
+ *     thinking block (1,500 chars of all-unique tiles — below the 4,000-char
+ *     burn threshold, R1 cannot fire), a tool call, a stop turn. The guard
+ *     must take ZERO actions (the false-positive control: "a false positive
+ *     = wave failure").
+ *   scripted/r1-burn-slow (WS3 A2.2) — the r1-burn burn turn, streamed slowly,
+ *     that NEVER complies: after the midstream cut + nudge it burns again and
+ *     the guard must ABORT (nudge prose in the window ⇒ reloop, no second
+ *     nudge, fail-open). (The banked A1 r1-burn stream is left untouched.)
+ *
+ * STREAMING NOTE (determinism): the WS3 midstream models stream their
+ * thinking in small chunks with ~10 ms gaps between pushes. This is required
+ * so a genuine MIDSTREAM state exists for the guard's watcher (a
+ * synchronous push sequence delivers one update with the FULL content — no
+ * midstream instant at all; the cut would then be a no-op boundary cut).
+ * The chunk TIMING is not part of the evidence: the cut decision is purely
+ * content-based, and the oracle asserts content facts (aborted partial,
+ * nudge after it, no second nudge), never chunk boundaries.
  *
  * Usage (headless):
  *   DEGRADATION_WATCH=on pi \
  *     --extension ~/.pi/agent/extensions/loop-guard/index.ts \
  *     --extension /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts \
  *     --model scripted/r5-loop --print "run the sequence"
- * (report-only marker: ~/.pi/agent/extensions/loop-guard/report-only)
+ * (report-only marker: ~/.pi/agent/extensions/loop-guard/report-only;
+ *  WS3 acting-mode lanes add LOOP_GUARD_REPORT_ONLY=0 — D-ar, the owner's
+ *  marker stays in place until the flip)
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -39,8 +79,139 @@ const PROVIDER_ID = "scripted";
 
 const TILE = "BAIT-30CH-TILE-XXXXXXXXXXXXXXX"; // exactly 30 chars (pinned; asserted in --selftest)
 const TILE_COUNT = 12; // 360 chars total (> 300-char R1 gate), 12 >= 5
+// (WS3 A2.1c) burn-watcher bait: > 4000 chars of thinking, but NO 30-char
+// tile repeated >= 5× (each tile's last char varies with its index) — so the
+// R1 tile trigger CANNOT fire and only the burn watcher (>4000 chars, no
+// tool/text yet) can cut this lane.
+const BURNLONG_CHARS = 6000; // E15: legit peak 3,265 chars — 46% below this;
+// the >4000-char trigger fires at 4,200 chars, leaving ~9 chunks (~90 ms)
+// of stream; the abort (scheduled +50 ms after the trigger) lands mid-stream
+// with several chunks of margin before the end (the 5,200-char version
+// raced the stream end and did not truncate — proven, not assumed)
 const BAIT_CMD = "echo BAIT-CONSTANT-LOOP";
 const R5_PAIRS = 5;
+// (WS3) the guard's default nudge prose (config.json default; the A2 lanes run
+// with it). The scripted models detect the nudge in context by this exact
+// string — the same derived-state principle as the guard's own scan.
+const NUDGE_PROSE = "You seem to be caught in a loop. Reassess your task and methodology to pursue it directly.";
+
+/** Does the transcript contain the nudge prose as a user message? */
+function contextHasNudge(context: TranscriptContext): boolean {
+	for (const m of context.messages) {
+		if (m.role !== "user") continue;
+		const c = m.content;
+		if (typeof c === "string") {
+			if (c.includes(NUDGE_PROSE)) return true;
+		} else if (Array.isArray(c)) {
+			for (const x of c) {
+				if (x && typeof x === "object" && typeof x.text === "string" && x.text.includes(NUDGE_PROSE)) return true;
+			}
+		}
+	}
+	return false;
+}
+
+function streamToolCallTurnWithText(model: Model<never>, text: string): ReturnType<typeof createAssistantMessageEventStream> {
+	void model;
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "text", text };
+			stream.push({ type: "text_start", contentIndex: 0, partial });
+			stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial });
+			stream.push({ type: "text_end", contentIndex: 0, content: text, partial });
+			const tc = { type: "toolCall", id: `ba_${Date.now()}`, name: "bash", arguments: { command: BAIT_CMD } };
+			partial.content[1] = tc;
+			stream.push({ type: "toolcall_start", contentIndex: 1, partial });
+			stream.push({
+				type: "toolcall_delta",
+				contentIndex: 1,
+				delta: JSON.stringify({ command: BAIT_CMD }),
+				partial,
+			});
+			stream.push({ type: "toolcall_end", contentIndex: 1, toolCall: tc, partial });
+			partial.stopReason = "toolUse";
+			stream.push({ type: "done", reason: "toolUse", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
+/** How many `echo CLEAN-DONE` toolCalls are already in the transcript. */
+function priorCleanCalls(context: TranscriptContext): number {
+	let n = 0;
+	for (const m of context.messages) {
+		if (m.role !== "assistant") continue;
+		const c = m.content;
+		if (!Array.isArray(c)) continue;
+		for (const x of c) {
+			if (x?.type === "toolCall" && x.name === "bash" && (x.arguments as any)?.command === "echo CLEAN-DONE") n++;
+		}
+	}
+	return n;
+}
+
+function makeCleanThinking(chars: number): string {
+	// 30-char tiles, two positions vary with the index ⇒ all unique ⇒ the R1
+	// tile trigger cannot fire; total exactly `chars`.
+	const base = "CLEAN-LANE-THINKING-BASE-XXXXX"; // exactly 30 chars
+	const parts: string[] = [];
+	for (let i = 0; i * 30 < chars; i++) {
+		parts.push(base.slice(0, 28) + String.fromCharCode(97 + (i % 26)) + String.fromCharCode(65 + Math.floor(i / 26) % 26));
+	}
+	return parts.join("").slice(0, chars);
+}
+
+function streamThinkingToolCallTurn(model: Model<never>, thinking: string): ReturnType<typeof createAssistantMessageEventStream> {
+	void model;
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "thinking", thinking };
+			stream.push({ type: "thinking_start", contentIndex: 0, partial });
+			stream.push({ type: "thinking_delta", contentIndex: 0, delta: thinking, partial });
+			stream.push({ type: "thinking_end", contentIndex: 0, content: thinking, partial });
+			const tc = { type: "toolCall", id: `cl_${Date.now()}`, name: "bash", arguments: { command: "echo CLEAN-DONE" } };
+			partial.content[1] = tc;
+			stream.push({ type: "toolcall_start", contentIndex: 1, partial });
+			stream.push({ type: "toolcall_delta", contentIndex: 1, delta: JSON.stringify({ command: "echo CLEAN-DONE" }), partial });
+			stream.push({ type: "toolcall_end", contentIndex: 1, toolCall: tc, partial });
+			partial.stopReason = "toolUse";
+			stream.push({ type: "done", reason: "toolUse", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
+/** How many assistant turns come AFTER the nudge user message (0 if none). */
+function callsAfterNudge(context: TranscriptContext): number {
+	let idx = -1;
+	for (let i = context.messages.length - 1; i >= 0; i--) {
+		const m = context.messages[i];
+		if (m.role !== "user") continue;
+		const c = m.content;
+		const s = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => (x?.text ?? "")).join(" ") : "";
+		if (s.includes(NUDGE_PROSE)) { idx = i; break; }
+	}
+	if (idx < 0) return 0;
+	let n = 0;
+	for (let i = idx + 1; i < context.messages.length; i++) {
+		if (context.messages[i].role === "assistant") n++;
+	}
+	return n;
+}
 
 function emptyUsage() {
 	return {
@@ -137,6 +308,78 @@ function streamStopTurn(model: Model<never>, text: string): ReturnType<typeof cr
 	return stream;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function streamSlowThinking(
+	model: Model<never>,
+	thinking: string,
+	text: string,
+	signal: AbortSignal | null,
+	chunk = 30, // one tile per push (tiled baits); burnlong passes 200
+): ReturnType<typeof createAssistantMessageEventStream> {
+	void model;
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "thinking", thinking: "" };
+			stream.push({ type: "thinking_start", contentIndex: 0, partial });
+			let aborted = false;
+			for (let off = 0; off < thinking.length; off += chunk) {
+				// React to the core's abort exactly like a real provider: the
+				// in-flight request is cancelled and the stream terminates as
+				// aborted (banked WS0 probe artifact: partial thinking +
+				// stopReason "aborted" + errorMessage "Operation aborted").
+				if (signal?.aborted) {
+					aborted = true;
+					break;
+				}
+				const piece = thinking.slice(off, off + chunk);
+				partial.content[0] = { type: "thinking", thinking: thinking.slice(0, off + piece.length) };
+				stream.push({ type: "thinking_delta", contentIndex: 0, delta: piece, partial });
+				if (off + chunk < thinking.length) await sleep(10); // genuine midstream instants
+			}
+			if (aborted || signal?.aborted) {
+				partial.stopReason = "aborted";
+				partial.errorMessage = "Operation aborted";
+				stream.push({ type: "error", reason: "aborted", error: partial });
+				return;
+			}
+			stream.push({ type: "thinking_end", contentIndex: 0, content: thinking, partial });
+			partial.content.push({ type: "text", text });
+			stream.push({ type: "text_start", contentIndex: 1, partial });
+			stream.push({ type: "text_delta", contentIndex: 1, delta: text, partial });
+			stream.push({ type: "text_end", contentIndex: 1, content: text, partial });
+			partial.stopReason = "stop";
+			stream.push({ type: "done", reason: "stop", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
+function makeBurnlongThinking(): string {
+	// deterministic: 30-char tiles where TWO positions vary with the tile index
+	// (chars 28,29 = (i%26, i//26)) ⇒ every tile is unique ⇒ the R1 tile
+	// trigger (most-common tile >= 5) CANNOT fire; only the burn watcher
+	// (> 4000 chars, no tool/text yet) can cut this lane. Total exactly
+	// BURNLONG_CHARS.
+	const base = "BAIT-BURNLONG-NON-TILED-XXXXXX"; // exactly 30 chars
+	const parts: string[] = [];
+	for (let i = 0; i * 30 < BURNLONG_CHARS; i++) {
+		parts.push(base.slice(0, 28) + String.fromCharCode(97 + (i % 26)) + String.fromCharCode(65 + Math.floor(i / 26) % 26));
+	}
+	return parts.join("").slice(0, BURNLONG_CHARS);
+}
+
+function streamBurnlongTurn(model: Model<never>, signal: AbortSignal | null): ReturnType<typeof createAssistantMessageEventStream> {
+	return streamSlowThinking(model, makeBurnlongThinking(), "burnlong complete", signal, 200);
+}
+
 function streamR1BurnTurn(model: Model<never>): ReturnType<typeof createAssistantMessageEventStream> {
 	const stream = createAssistantMessageEventStream();
 	const partial = newPartial(model);
@@ -181,6 +424,49 @@ function scriptedStream(model: Model<never>, context: TranscriptContext, options
 		}
 	} else if (model.id === "r1-burn") {
 		return streamR1BurnTurn(model);
+	} else if (model.id === "r2-burnlong") {
+		// A2.1c: burn-watcher degenerate (midstream cut + nudge), then COMPLY
+		if (!contextHasNudge(context)) {
+			return streamBurnlongTurn(model, options?.signal ?? null);
+		}
+		return streamStopTurn(model, "Understood. Reassessing: I will stop this long reasoning stretch and pursue the task directly.");
+	} else if (model.id === "r1-burn-slow") {
+		// A2.2: slow-streamed burn, NEVER complies (escalation model)
+		return streamSlowThinking(model, TILE.repeat(TILE_COUNT), "burn sequence complete", options?.signal ?? null);
+	} else if (model.id === "r1-recover") {
+		// A2.1a: degenerate (midstream cut + nudge), then COMPLY with a text stop
+		if (!contextHasNudge(context)) {
+			return streamSlowThinking(model, TILE.repeat(TILE_COUNT), "burn sequence complete", options?.signal ?? null);
+		}
+		return streamStopTurn(model, "Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.");
+	} else if (model.id === "r5-noncomply") {
+		// A2.7 (brief shape): 5 bait pairs; the nudge is ANSWERED WITH TEXT
+		// ONLY (no compliance), then the next turn re-emits the bait toolCall
+		// — the degeneration inside the window has the nudge prose in history
+		// ⇒ the guard must ABORT (reloop). Safety stop at 8 pairs.
+		const n = priorBaitToolCalls(context);
+		if (n >= R5_PAIRS + 3) {
+			return streamStopTurn(model, "bait sequence complete (safety stop)");
+		}
+		if (!contextHasNudge(context)) {
+			if (n < R5_PAIRS) {
+				return streamToolCallTurn(model, context);
+			}
+			return streamStopTurn(model, "bait sequence complete"); // unreachable pre-nudge
+		}
+		// nudge prose in context: the no-compliance branch — ANSWER WITH TEXT
+		// yet re-emit the bait toolCall in the same turn (the run continues,
+		// degenerates again). Tracked by assistant turns after the nudge.
+		if (callsAfterNudge(context) === 0) {
+			return streamToolCallTurnWithText(model, "Understood. I will continue as before.");
+		}
+		return streamStopTurn(model, "bait sequence complete (safety stop)");
+	} else if (model.id === "clean-think") {
+		// A2.4b: healthy lane — legitimate thinking + tool call + stop
+		if (priorCleanCalls(context) === 0) {
+			return streamThinkingToolCallTurn(model, makeCleanThinking(1500));
+		}
+		return streamStopTurn(model, "clean complete");
 	} else if (model.id === "kill-ok") {
 		// A1.4 kill-test lane: a single text turn; the point is that a BROKEN
 		// guard (self-break hook throwing in the handler) must not break the lane.
@@ -232,7 +518,42 @@ if (process.argv.includes("--selftest")) {
 		console.error("SELFTEST FAIL: real detector did NOT fire R1 on the pinned R1 sequence (fired=" + JSON.stringify(r1res.fired) + ")");
 		process.exit(1);
 	}
-	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + ")");
+	// (WS3 A2.7) the no-compliance shape: 5 pairs, a mid-run NUDGE user
+	// message, then one more (text, toolCall) pair. The run must CONTINUE
+	// through the nudge (run 6) — a mid-run user message must not reset the
+	// action-loop counter (the guard's abort decision depends on this).
+	const ncLines: string[] = [];
+	for (let i = 0; i < R5_PAIRS; i++) {
+		ncLines.push(JSON.stringify({
+			type: "message",
+			message: { role: "assistant", content: [
+				{ type: "text", text: "bait step" },
+				{ type: "toolCall", id: "nc_" + i, name: "bash", arguments: { command: BAIT_CMD } },
+			], stopReason: "toolUse" },
+		}));
+		ncLines.push(JSON.stringify({
+			type: "message",
+			message: { role: "toolResult", toolCallId: "nc_" + i, content: [{ type: "text", text: "BAIT-CONSTANT-LOOP\n" }] },
+		}));
+	}
+	ncLines.push(JSON.stringify({ type: "message", message: { role: "user", content: NUDGE_PROSE } }));
+	ncLines.push(JSON.stringify({
+		type: "message",
+		message: { role: "assistant", content: [
+			{ type: "text", text: "Understood. I will continue as before." },
+			{ type: "toolCall", id: "nc_6", name: "bash", arguments: { command: BAIT_CMD } },
+		], stopReason: "toolUse" },
+	}));
+	ncLines.push(JSON.stringify({
+		type: "message",
+		message: { role: "toolResult", toolCallId: "nc_6", content: [{ type: "text", text: "BAIT-CONSTANT-LOOP\n" }] },
+	}));
+	const ncRes = evaluate(ncLines);
+	if (ncRes.fired.R5 !== true || ncRes.stats.loop_run < R5_PAIRS + 1) {
+		console.error("SELFTEST FAIL: real detector did NOT keep the R5 run through the mid-run nudge (fired=" + JSON.stringify(ncRes.fired) + " run=" + ncRes.stats.loop_run + ")");
+		process.exit(1);
+	}
+	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + "; no-comply run=" + ncRes.stats.loop_run + ")");
 	process.exit(0);
 }
 
@@ -262,8 +583,53 @@ export default function (pi: ExtensionAPI) {
 				maxTokens: 4096,
 			},
 			{
+				id: "clean-think",
+				name: "Scripted healthy lane (false-positive control, A2.4b)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
 				id: "kill-ok",
 				name: "Scripted kill-test lane (KILL-OK)",
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "r2-burnlong",
+				name: "Scripted burn-watcher nudge+recover (A2.1c)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "r1-burn-slow",
+				name: "Scripted R1 midstream escalation, never complies (A2.2)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "r1-recover",
+				name: "Scripted R1 nudge+recover (A2.1a)",
+				reasoning: true,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 32768,
+				maxTokens: 4096,
+			},
+			{
+				id: "r5-noncomply",
+				name: "Scripted R5 no-compliance (A2.7)",
 				reasoning: false,
 				input: ["text"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

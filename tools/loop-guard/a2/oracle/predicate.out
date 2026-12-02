@@ -1,0 +1,10 @@
+(node:3555528) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/index.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /home/sid/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok env-only (PI_SUBAGENT_NAME set, no session path) fires signal A: got {"yes":true,"signal":"env"} (want {"yes":true,"signal":"env"})
+ok absolute-path-only (~/.pi/subagent-sessions/…) fires signal B: got {"yes":true,"signal":"session-path"} (want {"yes":true,"signal":"session-path"})
+ok neither signal -> off: got {"yes":false,"signal":"none"} (want {"yes":false,"signal":"none"})
+ok unresolved ~-prefixed path does NOT fire signal B (resolved-absolute form only): got {"yes":false,"signal":"none"} (want {"yes":false,"signal":"none"})
+ok both signals -> env (precedence): got {"yes":true,"signal":"env"} (want {"yes":true,"signal":"env"})
+PREDICATE-SELFTEST: GREEN (5 vectors, real predicate code)

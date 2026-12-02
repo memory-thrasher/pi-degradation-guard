@@ -19,8 +19,11 @@ RUNNAME="$1"
 SESS="$2"
 LOG="${LOOP_GUARD_LOG:-/home/sid/.pi/agent/extensions/loop-guard/loop-guard.log}"
 SIGNAL="${LOOP_GUARD_SIGNAL:-/home/sid/projects/pi/tools/k2-loop-test/loop-guard-signal.txt}"
+# (WS3) runs dir is overridable: A1 evidence stays in a1/runs (banked),
+# A2 evidence goes to a2/runs — same snapshot mechanics, separate tree.
+RUNS="${LG_RUNS_DIR:-$HERE/a1/runs}"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
-OUT="$HERE/a1/runs/$TS-$RUNNAME"
+OUT="$RUNS/$TS-$RUNNAME"
 mkdir -p "$OUT"
 cp "$SESS" "$OUT/session.jsonl"
 
