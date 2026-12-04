@@ -10,7 +10,8 @@
 # SESSION file where possible (the D-ai snapshotter lesson: the session is
 # the ground truth, the guard log is the claim).
 #
-# Cases: a21a a21b a21c a21d a22 a23 a24 a24b a24c a25a a25b a26a a26b a27
+# Cases: a21a a21b a21c a21d a21e a22 a23 a24 a24b a24c a25a a25b a26a a26b
+#        a26c a26d a27
 import json
 import os
 import re
@@ -127,7 +128,7 @@ def main():
     sig = open(sigpath).read() if os.path.exists(sigpath) else ""
 
     if logs is None:
-        if case in ("a25b", "a26a"):
+        if case in ("a25b", "a26a", "a26c"):
             pass  # zero-log cases: absence IS the assertion
         else:
             c.bad("artifacts", "log-lines.jsonl missing")
@@ -322,6 +323,63 @@ def main():
         else:
             c.bad("final assistant", f"stopReason={lm.get('stopReason') if lm else 'none'}")
         check_state(["nudge", "nudge"])
+        c.finish()
+
+    # ------------------------------------------------------------------ a21e
+    # (F-2, round 2) the turn_end action branch with cutKind="none" — natural
+    # stop, NO cut at all. A fully-synchronous stream has NO midstream state
+    # (D-as discovery (i)), so the watcher cannot fire, the turn ends
+    # naturally, and the action must STILL be taken: nudge on the first turn
+    # (no prose in the window), ABORT on the second (nudge in the window —
+    # reloop) + fail-open. A regression that couples the action to a cut
+    # having been taken (e.g. act only when cutKind is "boundary", or drop
+    # the pending action when cutKind is "none") silently stops nudging/
+    # aborting this whole class of fast-delivered degeneration while a21a/
+    # a21c/a21d (midstream) and a21b/a23/a27 (boundary) stay green.
+    if case == "a21e":
+        cuts = lines("midstream-cut")
+        if not cuts:
+            c.ok("zero midstream-cut lines (synchronous stream — no midstream state at all)")
+        else:
+            c.bad("midstream-cut", f"got {len(cuts)} — the stream is synchronous; the watcher must not fire")
+        te_nudge = [l for l in (logs or []) if l.get("event") == "turn_end" and l.get("action") == "nudge"]
+        if len(te_nudge) == 1 and "cut: none" in (te_nudge[0].get("detail") or "") and "no nudge prose in window" in (te_nudge[0].get("detail") or ""):
+            c.ok("first turn_end: nudge with cut: none (natural stop — no cut was taken)")
+        else:
+            c.bad("first turn_end", f"got {[(l.get('action'), l.get('detail')) for l in te_nudge]}")
+        te_abort = [l for l in (logs or []) if l.get("event") == "turn_end" and l.get("action") == "abort"]
+        if len(te_abort) == 1 and "cut: none" in (te_abort[0].get("detail") or "") and "reloop" in (te_abort[0].get("detail") or ""):
+            c.ok("second turn_end: ABORT with cut: none (reloop — the nudge was in the window)")
+        else:
+            c.bad("second turn_end", f"got {[(l.get('action'), l.get('detail')) for l in te_abort]}")
+        ns = lines("nudge-sent")
+        if len(ns) == 1 and "cut: none" in (ns[0].get("detail") or ""):
+            c.ok("nudge sent from agent_settled with cut: none (the send must not depend on a cut)")
+        else:
+            c.bad("nudge-sent", f"got {[(l.get('detail')) for l in ns]}")
+        fo = lines("fail-open")
+        if len(fo) == 1 and fo[0].get("action") == "abort" and "no further guard action" in (fo[0].get("detail") or ""):
+            c.ok("fail-open recorded (no further guard action on the session)")
+        else:
+            c.bad("fail-open", f"got {[(l.get('action')) for l in fo]}")
+        if nudge_count_in_session() == 1:
+            c.ok("session carries exactly ONE nudge prose")
+        else:
+            c.bad("nudge in session", f"count={nudge_count_in_session()}")
+        burns = [m for m in sess if m.get("role") == "assistant" and think_len(m) == 360]
+        if len(burns) == 2 and all(b.get("stopReason") == "stop" for b in burns):
+            c.ok("both burns completed UN-TRUNCATED (stopReason=stop — the natural stop is real)")
+        else:
+            c.bad("burn shape", f"got {[(b.get('stopReason'), think_len(b)) for b in burns]}")
+        if find_aborted_assistants():
+            c.bad("aborted partial", "none allowed — every turn ended naturally")
+        else:
+            c.ok("no aborted partial anywhere")
+        check_state(["nudge", "nudge", "abort", "abort"])
+        if sig and "mode: acting" in sig and "action taken: abort" in sig and "reloop: true" in sig and runlabel and runlabel in sig:
+            c.ok("signal block: the abort is the last action decision (reloop true, session-tied)")
+        else:
+            c.bad("signal block", sig[:200] if sig else "missing")
         c.finish()
 
     # ------------------------------------------------------------------ a21b
@@ -630,6 +688,87 @@ def main():
         else:
             c.bad("action path", f"te={len(te)} ns={len(lines('nudge-sent'))}")
         check_state(["nudge", "nudge"])
+        c.finish()
+
+    # ------------------------------------------------------------------ a26c
+    # (F-1, round 2) the SCOPE GATE on the midstream path — the content class
+    # the existing out-of-scope lanes could not see: a25b/a26a run r5-loop
+    # (tool class), whose text/tool content makes the watcher early-return
+    # before any cut logic. Here a thinking-class burn under
+    # DEGRADATION_WATCH=off must be left entirely alone: zero log lines, no
+    # cut, no nudge prose, and — the observable — the burns complete
+    # UN-truncated (a regression dropping the scope gate cuts turn 1
+    # midstream and nudges it, changing the session shape entirely).
+    if case == "a26c":
+        if logs is None or len(logs) == 0:
+            c.ok("ZERO log lines under DEGRADATION_WATCH=off (out-of-scope instances log NOTHING — the midstream path included)")
+        else:
+            c.bad("zero lines", f"got {len(logs)} log lines out of scope: {[(l.get('event'), l.get('action')) for l in logs]}")
+        if nudge_count_in_session() == 0:
+            c.ok("zero nudge prose in the session (the guard never acted)")
+        else:
+            c.bad("nudge in session", f"count={nudge_count_in_session()} — the guard nudged an OUT-OF-SCOPE session")
+        ab = find_aborted_assistants()
+        if ab:
+            c.bad("aborted partial", f"got {[think_len(m) for _, m in ab]} — the midstream cut fired out of scope")
+        else:
+            c.ok("no aborted partial (the burn was never cut)")
+        burns = [m for m in sess if m.get("role") == "assistant" and think_len(m) == 360]
+        if len(burns) == 1 and all(b.get("stopReason") == "stop" for b in burns):
+            c.ok("the degenerate burn completed UN-truncated (360 chars, stopReason=stop — non-vacuous: the watcher really saw it and left it alone)")
+        else:
+            c.bad("burn shape", f"got {[(b.get('stopReason'), think_len(b)) for b in burns]}")
+        li, lm = last_assistant()
+        if lm and lm.get("stopReason") == "stop" and "burn sequence complete" in text_of(lm):
+            c.ok("lane ends on the burn's own natural stop (the guard never intervened — a natural stop ends the print session)")
+        else:
+            c.bad("completion", f"last assistant: stopReason={lm.get('stopReason') if lm else 'none'} text={text_of(lm)[:60] if lm else ''!r}")
+        check_state([])
+        c.finish()
+
+    # ------------------------------------------------------------------ a26d
+    # (F-3, round 2) the watcher's report-only inertness in the TRUE
+    # direction, on the content class where the watcher can act. The A1
+    # report-only lanes run r5-loop (tool class — the content gate
+    # early-returns anyway) and the synchronous r1-burn (no midstream state),
+    # so the inertness line was pinned only in the false direction (the A2
+    # acting lanes with env=0). Here: a slow thinking-class burn under
+    # LOOP_GUARD_REPORT_ONLY=1 must stream to completion, log only the
+    # COMPUTED (not executed) decision, and take zero actions.
+    if case == "a26d":
+        loads = lines("load")
+        if len(loads) == 1 and "mode=report-only" in (loads[0].get("detail") or ""):
+            c.ok("loaded in report-only mode")
+        else:
+            c.bad("load", f"got {[(l.get('detail')) for l in loads]}")
+        te = lines("turn_end")
+        ro = [l for l in te if "[report-only: computed, not executed]" in (l.get("detail") or "")]
+        if te and all(l.get("action") == "none" for l in te) and len(ro) == 1:
+            c.ok("the turn_end line carries '[report-only: computed, not executed]' (action=none)")
+        else:
+            c.bad("report-only turn_end", f"te={len(te)} ro={len(ro)}")
+        if lines("midstream-cut") or lines("nudge-sent") or lines("fail-open") or actions():
+            c.bad("zero actions", "the report-only stage took an action (a cut or a nudge)")
+        else:
+            c.ok("ZERO actions in the report-only stage (the thinking-class burn was not cut, nothing nudged)")
+        if nudge_count_in_session() == 0:
+            c.ok("zero nudge prose in the session")
+        else:
+            c.bad("nudge in session", f"count={nudge_count_in_session()}")
+        if find_aborted_assistants():
+            c.bad("aborted partial", "the burn was cut midstream in report-only mode")
+        else:
+            c.ok("no aborted partial (the burn completed)")
+        burns = [m for m in sess if m.get("role") == "assistant" and think_len(m) == 360]
+        if len(burns) == 1 and burns[0].get("stopReason") == "stop":
+            c.ok("non-vacuous: the 360-char degenerate burn was streamed and left alone (completed un-truncated)")
+        else:
+            c.bad("non-vacuity", f"got {[(b.get('stopReason'), think_len(b)) for b in burns]} burns")
+        check_state([])
+        if sig and "report-only" in sig and "would: nudge" in sig and runlabel and runlabel in sig:
+            c.ok("signal block in report-only shape (the computed decision is the record)")
+        else:
+            c.bad("signal block", sig[:200] if sig else "missing")
         c.finish()
 
     # ------------------------------------------------------------------ a27

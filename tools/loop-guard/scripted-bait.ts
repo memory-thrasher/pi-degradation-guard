@@ -310,6 +310,54 @@ function streamStopTurn(model: Model<never>, text: string): ReturnType<typeof cr
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function streamSlowStopTurn(model: Model<never>, text: string, signal: AbortSignal | null): ReturnType<typeof createAssistantMessageEventStream> {
+	// (round 2 F-2) a compliant reply that streams over ~200 ms (10 chunks at
+	// 20 ms) — long enough that a STALE 50 ms cut timer (unguarded) fires
+	// MID-REPLY: the unguarded timer aborts the reply (a21d goes RED); the
+	// identity-guarded timer never touches the reply (a21d stays GREEN). A
+	// one-shot reply (~1 ms) leaves the stale-timer path unobservable — the
+	// banked a21d's "final assistant stop" assertion was vacuous for it.
+	const stream = createAssistantMessageEventStream();
+	const partial = newPartial(model);
+	const chunks = 10;
+	const per = Math.ceil(text.length / chunks);
+	void (async () => {
+		try {
+			stream.push({ type: "start", partial });
+			partial.content[0] = { type: "text", text: "" };
+			stream.push({ type: "text_start", contentIndex: 0, partial });
+			let delivered = "";
+			for (let i = 0; i < chunks; i++) {
+				// React to the core's abort exactly like a real provider (same
+			// contract as streamSlowThinking, banked WS0 probe): the in-flight
+			// request is cancelled and the stream terminates as aborted. This
+			// is what makes a STALE cut timer observable in the session.
+				if (signal?.aborted) {
+					partial.stopReason = "aborted";
+					partial.errorMessage = "Operation aborted";
+					stream.push({ type: "error", reason: "aborted", error: partial });
+					return;
+				}
+				const ch = text.slice(i * per, (i + 1) * per);
+				if (!ch) continue;
+				stream.push({ type: "text_delta", contentIndex: 0, delta: ch, partial });
+				delivered += ch;
+				(partial.content[0] as { text: string }).text = delivered;
+				if (i < chunks - 1) await sleep(20);
+			}
+			stream.push({ type: "text_end", contentIndex: 0, content: text, partial });
+			partial.stopReason = "stop";
+			stream.push({ type: "done", reason: "stop", message: partial });
+		} catch (e) {
+			partial.stopReason = "error";
+			partial.errorMessage = String(e);
+			stream.push({ type: "error", reason: "error", error: partial });
+		}
+	})();
+	return stream;
+}
+
+
 function streamSlowThinking(
 	model: Model<never>,
 	thinking: string,
@@ -514,7 +562,10 @@ function scriptedStream(model: Model<never>, context: TranscriptContext, options
 		// A2.2: slow-streamed burn, NEVER complies (escalation model)
 		return streamSlowThinking(model, TILE.repeat(TILE_COUNT), "burn sequence complete", options?.signal ?? null);
 	} else if (model.id === "r1-recover") {
-		// A2.1a: degenerate (midstream cut + nudge), then COMPLY with a text stop
+		// A2.1a: degenerate (midstream cut + nudge), then COMPLY with a text stop.
+		// (round 2 F-1/F-3 note: in the inert-guard lanes a26c/a26d the guard
+		// never nudges, and a natural stop ENDS the pi --print session — one
+		// un-truncated burn is the whole lane; no safety stop needed.)
 		if (!contextHasNudge(context)) {
 			return streamSlowThinking(model, TILE.repeat(TILE_COUNT), "burn sequence complete", options?.signal ?? null);
 		}
@@ -529,7 +580,11 @@ function scriptedStream(model: Model<never>, context: TranscriptContext, options
 		if (!contextHasNudge(context)) {
 			return streamR1RaceLostBurn(model);
 		}
-		return streamStopTurn(model, "Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.");
+		// (round 2 F-2) the compliant reply streams over ~200 ms: this is what
+		// makes the "lane ends compliant" assertion MEANINGFUL — without the
+		// cut-timer identity guard, the stale +50 ms abort lands mid-reply and
+		// the (signal-reactive) reply terminates as aborted (RED).
+		return streamSlowStopTurn(model, "Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.", options?.signal ?? null);
 	} else if (model.id === "tile4-clean") {
 		// A2.4c (review r1 F-2): the E5 boundary control — the calibrated
 		// legit peak (4 identical 30-char tiles) must trip NEITHER the

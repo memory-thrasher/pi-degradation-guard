@@ -1,0 +1,11 @@
+{
+  "runname": "a21c",
+  "wall_seconds": 0.266,
+  "first_ts": 1796342090754,
+  "last_ts": 1796342091020,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "r2-burnlong"
+  ]
+}

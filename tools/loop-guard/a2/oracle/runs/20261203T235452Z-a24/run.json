@@ -1,0 +1,11 @@
+{
+  "runname": "a24",
+  "wall_seconds": 0.002,
+  "first_ts": 1796342092777,
+  "last_ts": 1796342092779,
+  "assistant_turns": 1,
+  "toolcalls": 0,
+  "models": [
+    "kill-ok"
+  ]
+}

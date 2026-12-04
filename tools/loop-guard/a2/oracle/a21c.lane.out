@@ -3,20 +3,20 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a21c model=r2-burnlong env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on]
-state pre-offset: 7279 bytes
+state pre-offset: 26232 bytes
 Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
 Understood. Reassessing: I will stop this long reasoning stretch and pursue the task directly.
 [run-scripted] lane exit=0
 {
   "runname": "a21c",
-  "wall_seconds": 0.262,
-  "first_ts": 1796176820560,
-  "last_ts": 1796176820822,
+  "wall_seconds": 0.266,
+  "first_ts": 1796342090754,
+  "last_ts": 1796342091020,
   "assistant_turns": 2,
   "toolcalls": 0,
   "models": [
     "r2-burnlong"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261202T020020Z-a21c
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261203T235451Z-a21c
 [run-scripted] done

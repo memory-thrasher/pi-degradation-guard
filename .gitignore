@@ -5,3 +5,4 @@ watchdog-state.jsonl
 watch-registry.jsonl
 .watchdog.lock
 tools/loop-guard/a2/signals/
+tools/loop-guard/audit/pi-cfg-di/

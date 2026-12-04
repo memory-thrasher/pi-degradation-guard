@@ -3,20 +3,20 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a26b model=r5-loop env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=123]
-state pre-offset: 10352 bytes
+state pre-offset: 30304 bytes
 Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
 bait sequence complete
 [run-scripted] lane exit=0
 {
   "runname": "a26b",
-  "wall_seconds": 0.028,
-  "first_ts": 1796176823804,
-  "last_ts": 1796176823832,
+  "wall_seconds": 0.029,
+  "first_ts": 1796342094507,
+  "last_ts": 1796342094536,
   "assistant_turns": 7,
   "toolcalls": 5,
   "models": [
     "r5-loop"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261202T020023Z-a26b
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261203T235454Z-a26b
 [run-scripted] done

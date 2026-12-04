@@ -1,0 +1,11 @@
+{
+  "runname": "a21e",
+  "wall_seconds": 0.006,
+  "first_ts": 1796342091752,
+  "last_ts": 1796342091758,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "r1-burn"
+  ]
+}

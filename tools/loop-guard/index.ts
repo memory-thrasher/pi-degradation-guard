@@ -496,9 +496,25 @@ export default function loopGuard(pi: any, _init: any) {
   // midstream watcher state for the CURRENT assistant message (reset on
   // message_start): cumulative thinking chars + longest block's text, and the
   // "no tool/text yet" precondition of the burn watcher.
-  let mid: { thinking: number; thinkingText: string; text: number; tool: boolean; cut: boolean } = {
+  let mid: {
+    thinking: number; thinkingText: string; text: number; tool: boolean; cut: boolean;
+    scope: { on: boolean; mode: "report-only" | "acting"; reason: string };
+    gen: number;
+  } = {
     thinking: 0, thinkingText: "", text: 0, tool: false, cut: false,
+    scope: { on: false, mode: "acting", reason: "not computed yet" }, gen: -1,
   };
+  // (round 2 F-2) cut-timer identity: the 50 ms cut must only abort the run it
+  // was scheduled FOR. `cutMsg` = the in-flight message being cut (reference;
+  // cleared by that message's message_end); `msgGen` = the message generation
+  // (bumped on every message_start). If the cut LOSES the race, the nudge
+  // reply's run becomes the activeRun before the timer fires — an
+  // unconditional abort would silently kill the recovery (a21d pins this:
+  // its compliant reply streams ~200 ms).
+  let cutTimer: ReturnType<typeof setTimeout> | null = null;
+  let cutMsg: unknown = null;
+  let cutMsgGen = 0;
+  let msgGen = 0;
 
   const safeHandler = (name: string, fn: (e: any, ctx: any) => void) => (e: any, ctx: any) => {
     try {
@@ -530,9 +546,24 @@ export default function loopGuard(pi: any, _init: any) {
   }));
 
   // ---------- WS3: per-turn state reset ----------
-  pi.on("message_start", safeHandler("message_start", (_e: any, ctx: any) => {
+  pi.on("message_start", safeHandler("message_start", (_e: any, _ctx: any) => {
     actedThisTurn = false;
-    mid = { thinking: 0, thinkingText: "", text: 0, tool: false, cut: false };
+    mid = { thinking: 0, thinkingText: "", text: 0, tool: false, cut: false, scope: mid.scope, gen: -1 };
+    msgGen += 1;
+  }));
+
+  // (round 2 F-2) cut-timer identity: if the cut message ENDS before the
+  // timer fires (the race-lost path), clear the timer — otherwise it would
+  // abort whatever is activeRun at +50 ms (the nudge reply's run). The
+  // fire-time check below is the second half (covers a missing message_end).
+  pi.on("message_end", safeHandler("message_end", (e: any, _ctx: any) => {
+    if (cutMsg !== null && e?.message === cutMsg) {
+      cutMsg = null;
+      if (cutTimer) {
+        clearTimeout(cutTimer);
+        cutTimer = null;
+      }
+    }
   }));
 
   // ---------- WS3: MIDSTREAM CUT WATCHER (plan §3.3; E15-safe; acting only) ----------
@@ -547,15 +578,28 @@ export default function loopGuard(pi: any, _init: any) {
   // from agent_settled of the aborted run — never from here (E17 negative
   // control: the turn_end-boundary send is silently dropped).
   pi.on("message_update", safeHandler("message_update", (e: any, ctx: any) => {
-    if (reportOnlyHook()) return; // report-only stage: the watcher is fully inert
     const m = e?.message;
     if (m?.role !== "assistant") return;
+    // (round 2 F-1) SCOPE GATE — mirrors session_start/turn_end: out-of-scope
+    // instances log NOTHING and do NOTHING, midstream cuts included (watch=off,
+    // or watch=subagents on a main session). The report-only stage
+    // (mode="report-only") is inert here too: zero actions. Computed once per
+    // message (cached in mid.gen), not per delivery slice.
+    if (mid.gen !== msgGen) {
+      const hook = reportOnlyHook();
+      const { cfg: scopeCfg } = effectiveCfg();
+      mid.scope = scopeFor(scopeCfg, hook);
+      mid.gen = msgGen;
+    }
+    const scope = mid.scope;
+    if (!scope.on) return; // out of scope: zero log lines, zero work
+    if (scope.mode !== "acting") return; // report-only stage: the watcher is fully inert
     // Fail-open is absolute: once the guard has ABORTED this session it takes
     // NO further action on it (no re-arm — the human decides the next step).
     // (F-1) routed through the shared pure predicate — this site and the
     // turn_end gate must not drift; the lane shape can't exercise this
     // direction, so the selftest vectors are the test.
-    if (!canActPure({ mode: "acting", perTurnAny: true, pendingAction: false, actedThisTurn: false, failOpen: failOpenSessions.has(sessionLabel(ctx)) })) return;
+    if (!canActPure({ mode: scope.mode, perTurnAny: true, pendingAction: false, actedThisTurn: false, failOpen: failOpenSessions.has(sessionLabel(ctx)) })) return;
     const c = Array.isArray(m.content) ? m.content : [];
     let thinking = 0;
     let thinkingText = "";
@@ -622,7 +666,19 @@ export default function loopGuard(pi: any, _init: any) {
     mid.cut = true;
     const cutCtx = ctx;
     // E15/E16: scheduled OUTSIDE the delivery stack (the WS0 probe's mechanics)
-    setTimeout(() => {
+    // (round 2 F-2): tag the timer with the identity of the run being cut.
+    // The message_end handler clears it if the message ends first (race-lost);
+    // the fire-time check below rejects a stale fire either way.
+    cutMsg = m;
+    cutMsgGen = msgGen;
+    if (cutTimer) clearTimeout(cutTimer);
+    cutTimer = setTimeout(() => {
+      cutTimer = null;
+      // Stale: the cut message already ended (message_end cleared cutMsg), or
+      // a new message started (the nudge reply — msgGen bumped). The activeRun
+      // is no longer ours; aborting here would silently kill the recovery
+      // (a21d pins this: its compliant reply streams ~200 ms).
+      if (cutMsg !== m || msgGen !== cutMsgGen) return;
       try {
         cutCtx?.abort?.();
       } catch {

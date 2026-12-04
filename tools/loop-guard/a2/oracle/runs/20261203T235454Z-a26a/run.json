@@ -1,0 +1,11 @@
+{
+  "runname": "a26a",
+  "wall_seconds": 0.026,
+  "first_ts": 1796342094203,
+  "last_ts": 1796342094229,
+  "assistant_turns": 6,
+  "toolcalls": 5,
+  "models": [
+    "r5-loop"
+  ]
+}

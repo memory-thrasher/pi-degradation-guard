@@ -3,14 +3,18 @@
 In-harness degradation guard for pi. Plan of record:
 `~/projects/pi/plans/LOOP-GUARD-IMPLEMENTATION-PLAN.md`.
 
-**Current state (WS3 action path implemented, pending bank): the guard acts.**
-On a per-turn degeneration it CUTS (midstream for the thinking class, turn
-boundary for R5) and executes the §3.4 decision: nudge (prose sent from the
-aborted run's `agent_settled`) or abort (reloop → fail open and loudly). Both
-oracles are green: A1 (report-only, banked) + A2 (acting). The owner's
-`report-only` marker is still in place (the test channel); the flip to acting
-removes it. Shipped config is `degradation_watch: "off"`; the owner's flip to
-`on`/`subagents` is the single enablement gate.
+**Current state (WS3 action path implemented, review round 2 folded, pending
+bank): the guard acts.** On a per-turn degeneration it CUTS (midstream for the
+thinking class, turn boundary for R5) and executes the §3.4 decision: nudge
+(prose sent from the aborted run's `agent_settled`) or abort (reloop → fail
+open and loudly). The guard is scoped like every other handler (out-of-scope
+instances are inert on ALL paths, midstream included) and its cut timer is
+identity-guarded (a cut only ever aborts the run it was scheduled for). Both
+oracles are green: A1 (report-only, banked) + A2 (acting, 17 lanes incl.
+review-round-2 lanes). The owner's `report-only` marker is still in place (the
+test channel); the flip to acting removes it. Shipped config is
+`degradation_watch: "off"`; the owner's flip to `on`/`subagents` is the single
+enablement gate.
 
 ## What it detects (pure module: `detector.ts`, behavior-identical port of
 `tools/k2-loop-test/detect.py`; differential-tested)
@@ -79,13 +83,27 @@ later turn, including the nudge's own response turn (self-amplification).
 R1/R2/R4/R5 action-trigger; R3 never does (including the guard's own aborted
 turns).
 
+- **Scope.** The midstream watcher gates on the effective scope exactly like
+  `session_start`/`turn_end` (computed once per message): out-of-scope
+  instances are inert on EVERY path — no cut, no nudge, no log lines — and
+  the report-only stage is inert too (zero actions). (Review round 2, the
+  triple-converged finding: the watcher originally acted on sessions the owner
+  never enabled.)
 - **Cut.** Thinking class: MIDSTREAM — `ctx.abort()` scheduled outside the
   `message_update` delivery stack when (a) the in-flight thinking's most
   common 30-char tile reaches ≥ 5 (E5: legit peaked at 4×) or (b) thinking
   passes 4,000 chars with no toolCall and no visible text yet (E15: legit
   peak 3,265). R5 (any toolUse-ending turn): boundary — the abort prevents
   the next iteration from starting. A turn that already ended naturally needs
-  no cut; the session is idle at `agent_settled`.
+  no cut; the session is idle at `agent_settled` — and the action still
+  happens (the `cut: none` branch, both directions pinned by A2.1e).
+  The midstream abort is a +50 ms timer that is IDENTITY-GUARDED (review
+  round 2): it only aborts the run it was scheduled for — if the cut loses
+  the race (the turn ends naturally first), the timer is cleared on the
+  cut message's `message_end` (plus a fire-time identity check), because an
+  unguarded timer would abort the nudge reply's run, silently killing the
+  recovery the guard just owed (pinned by A2.1d, whose compliant reply
+  streams ~200 ms).
 - **Nudge.** The configured prose, VERBATIM (no `expandPromptTemplates` —
   prose, not a command), sent from the aborted run's `agent_settled` handler
   — the verified send point (E17: a `turn_end`-boundary send is silently
@@ -139,18 +157,25 @@ decision is the only record there).
 - `bash tools/loop-guard/check-ws2.sh` — the A1 oracle (report-only lanes,
   bait, kill-test, fail-capable, no `/dev/fd` dependency).
 - `bash tools/loop-guard/check-ws3.sh` — the A2 oracle: runs the full acting
-  lane set itself (14 deterministic scripted-model lanes; A2.1 nudge +
+  lane set itself (17 deterministic scripted-model lanes; A2.1 nudge +
   recover, A2.1c burn-watcher, A2.1d the cut that LOSES the race (the nudge
-  must not depend on truncation), A2.2 escalation, A2.3 no-nudge, A2.4/4b
-  clean controls incl. a healthy thinking+tool lane, A2.4c the 4-tile E5
-  midstream boundary (4× must NOT cut), A2.5 scope split, A2.6 env override,
-  A2.7 no-compliance) and asserts cut observables, the midstream R1 x5
-  threshold pin, nudge prose VERBATIM in the session after the aborted
-  partial, exactly-one-nudge, fail-open, zero-actions-on-clean, the
-  per-run post-mortem state sequences (clean lanes append NOTHING), signal
-  semantics, four selftests (predicate 5 vectors; bait<->real-detector incl.
-  the 4-tile CLEAN boundary; decision rule 7 vectors; action-gate 6 vectors
-  + wiring pin), and its own fail-capability (8 mutated artifacts go RED).
+  must not depend on truncation; the compliant reply streams ~200 ms so a
+  stale-timer regression aborts it), A2.1e the natural-stop action branch
+  (no cut at all — both directions: nudge then reloop-abort), A2.2
+  escalation, A2.3 no-nudge, A2.4/4b clean controls incl. a healthy
+  thinking+tool lane, A2.4c the 4-tile E5 midstream boundary (4× must NOT
+  cut), A2.5 scope split, A2.6 env override, A2.6c the scope gate on the
+  THINKING class (watch=off: zero log lines, burn un-truncated, no nudge),
+  A2.6d the report-only inertness on the THINKING class (burn streams to
+  completion, computed decision logged, zero actions), A2.7 no-compliance)
+  and asserts cut observables, the midstream R1 x5 threshold pin, nudge
+  prose VERBATIM in the session after the aborted partial, exactly-one-nudge,
+  fail-open, zero-actions-on-clean, the per-run post-mortem state sequences
+  (clean lanes append NOTHING), signal semantics, four selftests (predicate
+  5 vectors; bait<->real-detector incl. the 4-tile CLEAN boundary; decision
+  rule 7 vectors; action-gate 6 vectors + wiring pin), and its own
+  fail-capability (11 mutations go RED — 8 artifact-level + 3 CODE-level:
+  mutate `index.ts`, re-run the lane, expect RED, restore byte-identical).
 - `node --experimental-strip-types tools/loop-guard/predicate-selftest.mts`
   — the dual-signal subagent predicate (D-ag F-4): env-only → signal A;
   absolute-path-only → signal B; neither → off; plus the unresolved-`~`

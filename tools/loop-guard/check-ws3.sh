@@ -10,7 +10,13 @@
 # stays in place until the flip — D-ar), snapshots each run, then asserts the
 # A2.1–A2.7 acceptance items (incl. the review-r1 additions: a21d the cut
 # that loses the race, a24c the 4-tile E5 boundary, the R1 x5 threshold pin,
-# the post-mortem state sequences) + the four selftests + fail-capability.
+# the post-mortem state sequences; and the review-r2 additions: a21e the
+# natural-stop action branch (cut: none, both directions), a26c the scope
+# gate on the thinking class, a26d the report-only inertness on the thinking
+# class, the cut-timer identity — a21d's compliant reply streams ~200 ms so
+# a stale-timer regression aborts it) + the four selftests + fail-capability
+# (incl. code-level mutations M9–M11: mutate index.ts, re-run the lane,
+# expect RED, restore byte-identical).
 #
 # POSIX-safe: no process substitution (/dev/fd absent), no process discovery,
 # no kills. The config swap for A2.6a restores config.json on any exit.
@@ -69,6 +75,7 @@ run_a2 a21a r1-recover    DEGRADATION_WATCH=on
 run_a2 a21b r5-loop       DEGRADATION_WATCH=on
 run_a2 a21c r2-burnlong   DEGRADATION_WATCH=on
 run_a2 a21d r1-sync-recover DEGRADATION_WATCH=on
+run_a2 a21e r1-burn        DEGRADATION_WATCH=on
 run_a2 a22  r1-burn-slow  DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
 run_a2 a23  r5-loop       DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=-1
 run_a2 a24  kill-ok       DEGRADATION_WATCH=on
@@ -113,6 +120,16 @@ else
   bad "A2.6a: config.json not restored"
 fi
 run_a2 a26b r5-loop       DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=123
+# A2.6c: the scope gate on the THINKING class — a25b/a26a run r5-loop (tool
+# class), whose content makes the watcher early-return before any cut logic;
+# this lane is the degenerate thinking burn under watch=off: zero log lines,
+# un-truncated burns, no nudge.
+run_a2 a26c r1-recover    DEGRADATION_WATCH=off
+# A2.6d: the report-only inertness on the THINKING class (the true direction
+# of the watcher's inertness line — A1 pins only the false direction and the
+# tool class): the burn streams to completion, the computed decision is
+# logged, zero actions. (env=0 first, then env=1 — env last-wins.)
+run_a2 a26d r1-recover    DEGRADATION_WATCH=on LOOP_GUARD_REPORT_ONLY=1
 run_a2 a27  r5-noncomply  DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
 
 # ---------- assertions ----------
@@ -121,6 +138,7 @@ check_case a21a "$HERE/a2/oracle/a21a.dir"
 check_case a21b "$HERE/a2/oracle/a21b.dir"
 check_case a21c "$HERE/a2/oracle/a21c.dir"
 check_case a21d "$HERE/a2/oracle/a21d.dir"
+check_case a21e "$HERE/a2/oracle/a21e.dir"
 check_case a22  "$HERE/a2/oracle/a22.dir"
 check_case a23  "$HERE/a2/oracle/a23.dir"
 check_case a24  "$HERE/a2/oracle/a24.dir"
@@ -130,6 +148,8 @@ check_case a25a "$HERE/a2/oracle/a25a.dir"
 check_case a25b "$HERE/a2/oracle/a25b.dir"
 check_case a26a "$HERE/a2/oracle/a26a.dir"
 check_case a26b "$HERE/a2/oracle/a26b.dir"
+check_case a26c "$HERE/a2/oracle/a26c.dir"
+check_case a26d "$HERE/a2/oracle/a26d.dir"
 check_case a27  "$HERE/a2/oracle/a27.dir"
 
 # ---------- selftests (deterministic, no lane) ----------
@@ -344,6 +364,134 @@ EOF
       ok "fail-capability: mutating the a21d turn_end detail goes RED (F-4 branch pin alive)"
     fi
   fi
+
+  # ---------- code-level mutations (round 2 F-1/F-2) ----------
+  # Mutate THIS tree's index.ts, re-run the lane through the real pi loop,
+  # expect the assertion RED, then restore byte-identical (cmp). The
+  # mutation either lands (assert count==1) or the oracle fails loudly.
+  # Scripts go through heredoc temp files (real newlines — `python3 -c` with
+  # a one-line string cannot carry them).
+  code_mutation() { # <tag>
+    tag="$1"
+    cp "$HERE/index.ts" "$MUT/index.ts.bak" || return 1
+    if ! python3 "$MUT/$tag.py" "$HERE/index.ts" 2> "$MUT/$tag.pyerr"; then
+      cp "$MUT/index.ts.bak" "$HERE/index.ts"
+      bad "fail-capability $tag: the mutation itself failed to apply (pattern drift): $(head -1 "$MUT/$tag.pyerr" 2>/dev/null)"
+      return 0
+    fi
+    return 0
+  }
+  restore_code() {
+    cp "$MUT/index.ts.bak" "$HERE/index.ts"
+    if cmp -s "$MUT/index.ts.bak" "$HERE/index.ts"; then
+      ok "fail-capability: index.ts restored byte-identical"
+    else
+      bad "fail-capability: index.ts restore FAILED (tree left mutated)"
+    fi
+  }
+  run_mutated_lane() { # <tag> <model> <K=V ...>
+    tag="$1"; model="$2"; shift 2
+    LG_RUNS_DIR="$RUNS" bash "$HERE/run-scripted.sh" "mut-$tag" "$model" LOOP_GUARD_REPORT_ONLY=0 "$@" > "$MUT/$tag.lane.out" 2>&1
+    echo "$tag lane exit=$?"
+  }
+
+  # 9. (F-1, round 2) the watcher's SCOPE GATE: remove both gates → the
+  # out-of-scope thinking-class lane (a26c) must go RED (the guard cuts and
+  # nudges a session the owner never enabled — the triple-converged finding)
+  cat > "$MUT/m9.py" <<'PYEOF'
+old = """    const scope = mid.scope;
+    if (!scope.on) return; // out of scope: zero log lines, zero work
+    if (scope.mode !== "acting") return; // report-only stage: the watcher is fully inert"""
+new = """    const scope = mid.scope;
+    if (false) return; // MUTATED: scope gates removed (F-1)
+    if (false) return; // MUTATED: scope gates removed (F-1)"""
+import sys
+p = sys.argv[1]
+s = open(p).read()
+assert s.count(old) == 1, f"pattern count {s.count(old)} (want 1)"
+open(p, "w").write(s.replace(old, new))
+PYEOF
+  code_mutation m9
+  run_mutated_lane m9 r1-recover DEGRADATION_WATCH=off
+  D9=$(ls -dt "$RUNS"/*-mut-m9 2>/dev/null | head -1)
+  restore_code
+  if [ -n "$D9" ] && [ -s "$D9/session.jsonl" ]; then
+    if python3 "$HERE/a2-check.py" "$D9" a26c "$PROSE" > "$MUT/m9.out" 2>&1; then
+      bad "fail-capability: a26c with the scope gates REMOVED still passes (the gate is dead code)"
+    else
+      ok "fail-capability: removing the watcher's scope gate goes RED on a26c (the gate is load-bearing)"
+    fi
+  else
+    bad "fail-capability m9: the mutated lane never produced a run dir"
+  fi
+
+  # 10. (F-2, round 2) the cut-timer IDENTITY: remove BOTH halves — the
+  # fire-time stale check AND the message_end clearTimeout (removing only one
+  # leaves the other half protective, and the mutation would be ineffective —
+  # the lane would stay green and report a false "dead pin"). With both gone,
+  # a21d's slow compliant reply (~200 ms) gets aborted by the stale +50 ms
+  # timer → RED (the finding the Claude lane reproduced)
+  cat > "$MUT/m10.py" <<'PYEOF'
+old1 = "      if (cutMsg !== m || msgGen !== cutMsgGen) return;"
+new1 = "      if (false) return; // MUTATED: stale-timer identity check removed (F-2)"
+old2 = """    if (cutMsg !== null && e?.message === cutMsg) {
+      cutMsg = null;
+      if (cutTimer) {
+        clearTimeout(cutTimer);
+        cutTimer = null;
+      }
+    }"""
+new2 = """    if (cutMsg !== null && e?.message === cutMsg) {
+      cutMsg = null; // MUTATED: identity cleared but the timer is NOT cleared (F-2)
+    }"""
+import sys
+p = sys.argv[1]
+s = open(p).read()
+assert s.count(old1) == 1, f"pattern1 count {s.count(old1)} (want 1)"
+assert s.count(old2) == 1, f"pattern2 count {s.count(old2)} (want 1)"
+s = s.replace(old1, new1).replace(old2, new2)
+open(p, "w").write(s)
+PYEOF
+  code_mutation m10
+  run_mutated_lane m10 r1-sync-recover DEGRADATION_WATCH=on
+  D10=$(ls -dt "$RUNS"/*-mut-m10 2>/dev/null | head -1)
+  restore_code
+  if [ -n "$D10" ] && [ -s "$D10/session.jsonl" ]; then
+    if python3 "$HERE/a2-check.py" "$D10" a21d "$PROSE" > "$MUT/m10.out" 2>&1; then
+      bad "fail-capability: a21d with the timer identity check REMOVED still passes (the stale-timer path is unpinned)"
+    else
+      ok "fail-capability: removing the cut-timer identity check goes RED on a21d (the stale-timer pin is alive)"
+    fi
+  else
+    bad "fail-capability m10: the mutated lane never produced a run dir"
+  fi
+
+  # 11. (F-2, round 2) coupling the turn_end action to a CUT having been
+  # taken (the regression class the reviewer named: act only when cutKind is
+  # "boundary") → a21e (natural stop, cut: none) must go RED
+  cat > "$MUT/m11.py" <<'PYEOF'
+old = "      if (canAct) {"
+new = "      if (canAct && e?.message?.stopReason === \"toolUse\") { // MUTATED: action coupled to a boundary cut (F-2r2)"
+import sys
+p = sys.argv[1]
+s = open(p).read()
+assert s.count(old) == 1, f"pattern count {s.count(old)} (want 1)"
+open(p, "w").write(s.replace(old, new))
+PYEOF
+  code_mutation m11
+  run_mutated_lane m11 r1-burn DEGRADATION_WATCH=on
+  D11=$(ls -dt "$RUNS"/*-mut-m11 2>/dev/null | head -1)
+  restore_code
+  if [ -n "$D11" ] && [ -s "$D11/session.jsonl" ]; then
+    if python3 "$HERE/a2-check.py" "$D11" a21e "$PROSE" > "$MUT/m11.out" 2>&1; then
+      bad "fail-capability: a21e with the action coupled to a boundary cut still passes (the natural-stop branch is unpinned)"
+    else
+      ok "fail-capability: coupling the action to cutKind=boundary goes RED on a21e (the natural-stop pin is alive)"
+    fi
+  else
+    bad "fail-capability m11: the mutated lane never produced a run dir"
+  fi
+
   rm -rf "$MUT" 2>/dev/null || true
 else
   bad "fail-capability: mktemp failed"

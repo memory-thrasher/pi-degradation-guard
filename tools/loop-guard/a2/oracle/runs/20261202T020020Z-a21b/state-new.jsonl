@@ -1,2 +1,0 @@
-{"ts":"2026-12-02T02:00:20.303Z","watch":"on","rules":{"R5":"run 5 'bash:echo BAIT-CONSTANT-LOOP'"},"action":"nudge","nudge_distance_tokens":-1,"reason":"turn_end cut (boundary): R5 run 5 'bash:echo BAIT-CONSTANT-LOOP'; no nudge prose in window"}
-{"ts":"2026-12-02T02:00:20.305Z","watch":"on","rules":{"R5":"run 5 'bash:echo BAIT-CONSTANT-LOOP'"},"action":"nudge","nudge_distance_tokens":-1,"reason":"nudge sent at settled (cut: boundary)"}
