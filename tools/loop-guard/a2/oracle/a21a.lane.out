@@ -3,20 +3,20 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a21a model=r1-recover env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on]
-state pre-offset: 25290 bytes
+state pre-offset: 34396 bytes
 Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
 Understood. Reassessing my approach: I will pursue the task directly without repeating the same reasoning.
 [run-scripted] lane exit=0
 {
   "runname": "a21a",
-  "wall_seconds": 0.106,
-  "first_ts": 1796342090093,
-  "last_ts": 1796342090199,
+  "wall_seconds": 0.117,
+  "first_ts": 1796364462344,
+  "last_ts": 1796364462461,
   "assistant_turns": 2,
   "toolcalls": 0,
   "models": [
     "r1-recover"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261203T235450Z-a21a
-[run-scripted] done
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261204T060742Z-a21a
+[run-scripted] done (lane exit=0)

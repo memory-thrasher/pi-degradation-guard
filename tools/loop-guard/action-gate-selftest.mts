@@ -17,7 +17,9 @@
 // early return and the turn_end canAct) must route through canActPure — a
 // handler that stops calling it is a regression the vectors cannot see.
 import * as fs from "node:fs";
-import { canActPure } from "./index.ts";
+import loopGuard, { canActPure } from "./index.ts";
+import * as os from "node:os";
+import * as path from "node:path";
 
 let fail = 0;
 function check(label: string, got: boolean, want: boolean) {
@@ -61,6 +63,90 @@ check(
   false,
 );
 
+// ---------- scope-cache cadence (round 3, R6 F-1 / R4 F-3) ----------
+// The watcher's scope is computed ONCE PER MESSAGE and cached in mid.gen.
+// The round-2 fix added the fields to the declaration and the message_start
+// reset but DROPPED them in the per-slice reassignment
+// (`mid = { thinking, thinkingText, text, tool, cut: mid.cut }`) — mid.gen
+// was undefined after the first slice, so the scope was recomputed on EVERY
+// delivery slice (readFileSync + JSON.parse + marker existsSync — the hot
+// path of a runaway thinking stream, the class this guard targets).
+//
+// Method (counting technique proven in the audit worktree): drive the
+// REGISTERED message_start + message_update handlers through a fake pi and
+// count JSON.parse of the exact config bytes (index.ts's readConfigFile),
+// asserting the config is parsed EXACTLY ONCE across two slices of one
+// message. Content: varied thinking, no repeated 30-char tile (peaks at the
+// banked 4× E5 boundary, below the x5 rule), below the burn threshold → no
+// rule fires → zero writes (no log line, no state record, no signal —
+// hermetic). The reassignment site is only reached on the ACTING path
+// (scope on + mode acting), so the vector pins DEGRADATION_WATCH=on /
+// LOOP_GUARD_REPORT_ONLY=0 for its duration (env is read at call time and
+// env beats config — a26a — so this is deterministic regardless of the
+// owner's live config state) and restores both afterwards.
+{
+  const cfgPath = path.join(os.homedir(), ".pi", "agent", "extensions", "loop-guard", "config.json");
+  const cfgRaw = fs.readFileSync(cfgPath, "utf8");
+  let cfgParses = 0;
+  const OrigParse = JSON.parse;
+  (JSON as any).parse = function (s: any, ...rest: any[]) {
+    if (typeof s === "string" && s === cfgRaw) cfgParses++;
+    return OrigParse.call(JSON, s, ...rest);
+  };
+  const saveWatch = process.env.DEGRADATION_WATCH;
+  const saveRO = process.env.LOOP_GUARD_REPORT_ONLY;
+  process.env.DEGRADATION_WATCH = "on";
+  process.env.LOOP_GUARD_REPORT_ONLY = "0";
+  try {
+    const handlers: Record<string, any> = {};
+    loopGuard(
+      {
+        on: (n: string, f: any) => {
+          handlers[n] = f;
+        },
+        sendUserMessage: () => {},
+        registerCommand: () => {},
+      },
+      {},
+    );
+    const ctx = {
+      sessionManager: {
+        getSessionFile: () => "/tmp/lg-selftest-void.jsonl",
+        getSessionId: () => "lg-selftest-void",
+      },
+    };
+    const varied = (n: number) => {
+      let s = "";
+      let i = 0;
+      while (s.length < n) {
+        s += String.fromCharCode(97 + (i % 26)) + "q";
+        i++;
+      }
+      return s.slice(0, n);
+    };
+    handlers.message_start({}, ctx);
+    handlers.message_update(
+      { message: { role: "assistant", content: [{ type: "thinking", thinking: varied(100) }] } },
+      ctx,
+    );
+    const after1 = cfgParses;
+    handlers.message_update(
+      { message: { role: "assistant", content: [{ type: "thinking", thinking: varied(200) }] } },
+      ctx,
+    );
+    const after2 = cfgParses;
+    (JSON as any).parse = OrigParse;
+    check("scope-cache control: config parsed on slice 1 (gate reached; 0 = probe void)", after1 === 1, true);
+    check("scope-cache: 2nd slice adds no reparse (once per message, not per delivery slice)", after2 === after1, true);
+  } finally {
+    (JSON as any).parse = OrigParse;
+    if (saveWatch === undefined) delete process.env.DEGRADATION_WATCH;
+    else process.env.DEGRADATION_WATCH = saveWatch;
+    if (saveRO === undefined) delete process.env.LOOP_GUARD_REPORT_ONLY;
+    else process.env.LOOP_GUARD_REPORT_ONLY = saveRO;
+  }
+}
+
 // wiring pin: definition + midstream-watcher site + turn_end site
 const src = fs.readFileSync(new URL("./index.ts", import.meta.url), "utf8");
 const sites = (src.match(/canActPure\(/g) || []).length;
@@ -74,5 +160,5 @@ if (fail > 0) {
   console.error(`ACTION-GATE-SELFTEST: ${fail} FAILURE(S)`);
   process.exit(1);
 }
-console.log("ACTION-GATE-SELFTEST: GREEN (6 vectors + wiring pin, real predicate code)");
+console.log("ACTION-GATE-SELFTEST: GREEN (6 predicate vectors + scope-cache cadence pin + wiring pin, real predicate code)");
 process.exit(0);

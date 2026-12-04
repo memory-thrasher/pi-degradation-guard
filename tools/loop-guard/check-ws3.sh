@@ -39,14 +39,22 @@ PROSE=$(python3 -c "import json;print(json.load(open('$CFG'))['degradation_nudge
 
 # ---------- lane runner ----------
 # runs one lane into $RUNS and asserts it produced a run dir + session
-run_a2() { # <runname> <model> [K=V ...]
-  name="$1"; model="$2"; shift 2
+run_a2() { # <runname> <model> <expect_exit> [K=V ...]
+  name="$1"; model="$2"; want="$3"; shift 3
   echo "-- lane $name ($model)"
-  if LG_RUNS_DIR="$RUNS" bash "$HERE/run-scripted.sh" "$name" "$model" LOOP_GUARD_REPORT_ONLY=0 "$@" \
-       > "$HERE/a2/oracle/$name.lane.out" 2>&1; then
-    ok "lane $name: exit 0"
+  LG_RUNS_DIR="$RUNS" bash "$HERE/run-scripted.sh" "$name" "$model" LOOP_GUARD_REPORT_ONLY=0 "$@" \
+       > "$HERE/a2/oracle/$name.lane.out" 2>&1
+  RC=$?
+  # (round 3, R4 F-1) the lane's REAL exit status is asserted: a lane whose
+  # final assistant message is a guard ABORTED message exits 1 (pi --print
+  # propagates the aborted final run; banked: a22/a23/a27), the rest exit 0.
+  # The runner used to exit 0 for any lane that left a session file, so this
+  # assertion was vacuous — a hung lane (timeout → 124) or a crash would
+  # still snapshot and pass.
+  if [ "$RC" -eq "$want" ]; then
+    ok "lane $name: exit $RC (expected $want)"
   else
-    bad "lane $name: nonzero exit"; tail -5 "$HERE/a2/oracle/$name.lane.out"
+    bad "lane $name: exit $RC (want $want)"; tail -5 "$HERE/a2/oracle/$name.lane.out"
   fi
   D=$(ls -dt "$RUNS"/*-"$name" 2>/dev/null | head -1)
   if [ -n "$D" ] && [ -s "$D/session.jsonl" ]; then
@@ -71,18 +79,21 @@ check_case() { # <case> <rundir-file>
 
 # ---------- lanes ----------
 echo "== A2 lanes (acting mode) =="
-run_a2 a21a r1-recover    DEGRADATION_WATCH=on
-run_a2 a21b r5-loop       DEGRADATION_WATCH=on
-run_a2 a21c r2-burnlong   DEGRADATION_WATCH=on
-run_a2 a21d r1-sync-recover DEGRADATION_WATCH=on
-run_a2 a21e r1-burn        DEGRADATION_WATCH=on
-run_a2 a22  r1-burn-slow  DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
-run_a2 a23  r5-loop       DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=-1
-run_a2 a24  kill-ok       DEGRADATION_WATCH=on
-run_a2 a24b clean-think   DEGRADATION_WATCH=on
-run_a2 a24c tile4-clean   DEGRADATION_WATCH=on
-run_a2 a25a r5-loop       DEGRADATION_WATCH=subagents PI_SUBAGENT_NAME=ws3-a25
-run_a2 a25b r5-loop       DEGRADATION_WATCH=subagents
+# expect_exit: lanes whose final assistant message is stopReason=aborted (the
+# guard cut Landed midstream: a22 reloop, a23 direct, a27 reloop) exit 1; a
+# final natural stop (incl. a turn_end-only abort decision, a21e) exits 0.
+run_a2 a21a r1-recover    0 DEGRADATION_WATCH=on
+run_a2 a21b r5-loop       0 DEGRADATION_WATCH=on
+run_a2 a21c r2-burnlong   0 DEGRADATION_WATCH=on
+run_a2 a21d r1-sync-recover 0 DEGRADATION_WATCH=on
+run_a2 a21e r1-burn       0 DEGRADATION_WATCH=on
+run_a2 a22  r1-burn-slow  1 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
+run_a2 a23  r5-loop       1 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=-1
+run_a2 a24  kill-ok       0 DEGRADATION_WATCH=on
+run_a2 a24b clean-think   0 DEGRADATION_WATCH=on
+run_a2 a24c tile4-clean   0 DEGRADATION_WATCH=on
+run_a2 a25a r5-loop       0 DEGRADATION_WATCH=subagents PI_SUBAGENT_NAME=ws3-a25
+run_a2 a25b r5-loop       0 DEGRADATION_WATCH=subagents
 
 # A2.6a: config on + env off — the env override must win. The config is
 # swapped under a restore-on-exit trap (proven safe: restore is idempotent).
@@ -110,7 +121,7 @@ if [ "$SWAPPED" = "on" ]; then
 else
   bad "A2.6a: config swap failed (got $SWAPPED)"
 fi
-run_a2 a26a r5-loop       DEGRADATION_WATCH=off
+run_a2 a26a r5-loop       0 DEGRADATION_WATCH=off
 restore_cfg
 CFG_RESTORED="yes"
 trap - EXIT
@@ -119,18 +130,18 @@ if python3 -c "import json;d=json.load(open('$CFG'));assert d['degradation_watch
 else
   bad "A2.6a: config.json not restored"
 fi
-run_a2 a26b r5-loop       DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=123
+run_a2 a26b r5-loop       0 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=123
 # A2.6c: the scope gate on the THINKING class — a25b/a26a run r5-loop (tool
 # class), whose content makes the watcher early-return before any cut logic;
 # this lane is the degenerate thinking burn under watch=off: zero log lines,
 # un-truncated burns, no nudge.
-run_a2 a26c r1-recover    DEGRADATION_WATCH=off
+run_a2 a26c r1-recover    0 DEGRADATION_WATCH=off
 # A2.6d: the report-only inertness on the THINKING class (the true direction
 # of the watcher's inertness line — A1 pins only the false direction and the
 # tool class): the burn streams to completion, the computed decision is
 # logged, zero actions. (env=0 first, then env=1 — env last-wins.)
-run_a2 a26d r1-recover    DEGRADATION_WATCH=on LOOP_GUARD_REPORT_ONLY=1
-run_a2 a27  r5-noncomply  DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
+run_a2 a26d r1-recover    0 DEGRADATION_WATCH=on LOOP_GUARD_REPORT_ONLY=1
+run_a2 a27  r5-noncomply  1 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000
 
 # ---------- assertions ----------
 echo "== A2 assertions (a2-check.py over session + log + signal) =="
@@ -425,24 +436,29 @@ PYEOF
     bad "fail-capability m9: the mutated lane never produced a run dir"
   fi
 
-  # 10. (F-2, round 2) the cut-timer IDENTITY: remove BOTH halves — the
-  # fire-time stale check AND the message_end clearTimeout (removing only one
-  # leaves the other half protective, and the mutation would be ineffective —
-  # the lane would stay green and report a false "dead pin"). With both gone,
-  # a21d's slow compliant reply (~200 ms) gets aborted by the stale +50 ms
-  # timer → RED (the finding the Claude lane reproduced)
+  # 10. (F-2, round 2; round 3 R4-F-2) the cut-timer IDENTITY: remove BOTH
+  # halves — the fire-time stale check AND the message_end clearTimeout. The
+  # round-3 mechanism is generation-keyed (the round-2 reference comparison
+  # was dead: message_update emits a {...partialMessage} COPY, message_end the
+  # separate finalMessage — agent-loop.js:309,325). Protection split in the
+  # deterministic lane: with only the fire-time check removed, the stale +50
+  # ms timer aborts a21d's slow compliant reply (~200 ms) → RED; with only
+  # the message_end clear removed, the fire-time check still rejects the
+  # stale fire (the nudge's message_start bumps the generation inside the 50
+  # ms budget) → stays green BY DESIGN (the clear is the structural
+  # guarantee for real-world timings where the nudge lands >50 ms after the
+  # cut; the fire-time check is the deterministic pin). With both gone,
+  # a21d's reply is aborted → RED (the finding the Claude lane reproduced)
   cat > "$MUT/m10.py" <<'PYEOF'
-old1 = "      if (cutMsg !== m || msgGen !== cutMsgGen) return;"
+old1 = "      if (msgGen !== cutMsgGen) return;"
 new1 = "      if (false) return; // MUTATED: stale-timer identity check removed (F-2)"
-old2 = """    if (cutMsg !== null && e?.message === cutMsg) {
-      cutMsg = null;
-      if (cutTimer) {
-        clearTimeout(cutTimer);
-        cutTimer = null;
-      }
+old2 = """    if (cutTimer && cutMsgGen !== 0 && e?.message?.role === "assistant" && msgGen === cutMsgGen) {
+      clearTimeout(cutTimer);
+      cutTimer = null;
+      cutMsgGen = 0;
     }"""
-new2 = """    if (cutMsg !== null && e?.message === cutMsg) {
-      cutMsg = null; // MUTATED: identity cleared but the timer is NOT cleared (F-2)
+new2 = """    if (cutTimer && cutMsgGen !== 0 && e?.message?.role === "assistant" && msgGen === cutMsgGen) {
+      // MUTATED: the timer is NOT cleared (F-2)
     }"""
 import sys
 p = sys.argv[1]

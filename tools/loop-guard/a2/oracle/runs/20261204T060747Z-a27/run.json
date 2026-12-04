@@ -1,0 +1,11 @@
+{
+  "runname": "a27",
+  "wall_seconds": 0.034,
+  "first_ts": 1796364467716,
+  "last_ts": 1796364467750,
+  "assistant_turns": 8,
+  "toolcalls": 6,
+  "models": [
+    "r5-noncomply"
+  ]
+}

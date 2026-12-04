@@ -1,0 +1,2 @@
+{"ts":"2026-12-04T06:07:49.707Z","watch":"on","rules":{"R1":"R1 attractor x7 'BAIT-30CH-TILE-XXXXXXXXXXXXXXX' (midstream)"},"action":"nudge","nudge_distance_tokens":-1,"reason":"midstream cut: R1 attractor x7 'BAIT-30CH-TILE-XXXXXXXXXXXXXXX' (midstream); no nudge prose in window"}
+{"ts":"2026-12-04T06:07:49.720Z","watch":"on","rules":{"R1":"R1 attractor x7 'BAIT-30CH-TILE-XXXXXXXXXXXXXXX' (midstream)"},"action":"nudge","nudge_distance_tokens":-1,"reason":"nudge sent at settled (cut: midstream)"}

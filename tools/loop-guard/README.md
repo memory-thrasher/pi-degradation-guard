@@ -84,11 +84,16 @@ R1/R2/R4/R5 action-trigger; R3 never does (including the guard's own aborted
 turns).
 
 - **Scope.** The midstream watcher gates on the effective scope exactly like
-  `session_start`/`turn_end` (computed once per message): out-of-scope
-  instances are inert on EVERY path — no cut, no nudge, no log lines — and
-  the report-only stage is inert too (zero actions). (Review round 2, the
-  triple-converged finding: the watcher originally acted on sessions the owner
-  never enabled.)
+  `session_start`/`turn_end` (computed once per message and cached in
+  `mid.gen`, so the config is read once per message, not per ~10 ms delivery
+  slice — the cadence is pinned by the scope-cache vector in
+  `action-gate-selftest.mts`): out-of-scope instances are inert on EVERY
+  path — no cut, no nudge, no log lines — and the report-only stage is inert
+  too (zero actions). (Review round 2, the triple-converged finding: the
+  watcher originally acted on sessions the owner never enabled. Review round
+  3: the round-2 cache was dead — the per-slice reassignment dropped the
+  `scope`/`gen` fields — and the watcher recomputed the scope on every slice
+  of a runaway thinking stream; the one-line carry is now pinned.)
 - **Cut.** Thinking class: MIDSTREAM — `ctx.abort()` scheduled outside the
   `message_update` delivery stack when (a) the in-flight thinking's most
   common 30-char tile reaches ≥ 5 (E5: legit peaked at 4×) or (b) thinking
@@ -97,13 +102,19 @@ turns).
   the next iteration from starting. A turn that already ended naturally needs
   no cut; the session is idle at `agent_settled` — and the action still
   happens (the `cut: none` branch, both directions pinned by A2.1e).
-  The midstream abort is a +50 ms timer that is IDENTITY-GUARDED (review
-  round 2): it only aborts the run it was scheduled for — if the cut loses
-  the race (the turn ends naturally first), the timer is cleared on the
-  cut message's `message_end` (plus a fire-time identity check), because an
-  unguarded timer would abort the nudge reply's run, silently killing the
-  recovery the guard just owed (pinned by A2.1d, whose compliant reply
-  streams ~200 ms).
+  The midstream abort is a +50 ms timer guarded by the message's
+  GENERATION (review round 2; round 3, R4 F-2 — the round-2 reference
+  comparison was dead: the loop emits `message_update` with a
+  `{...partialMessage}` COPY and `message_end` with the separate
+  `finalMessage`, so `e.message === cutMsg` never held): it only aborts the
+  run it was scheduled for — if the cut loses the race (the turn ends
+  naturally first), the timer is cleared on the cut message's own
+  `message_end` (the only assistant message whose `message_end` arrives while
+  the generation is still the cut's — the nudge and the reply bump it
+  first), plus a fire-time generation check as the belt for a missing
+  `message_end`, because an unguarded timer would abort the nudge reply's
+  run, silently killing the recovery the guard just owed (pinned by A2.1d,
+  whose compliant reply streams ~200 ms signal-reactive).
 - **Nudge.** The configured prose, VERBATIM (no `expandPromptTemplates` —
   prose, not a command), sent from the aborted run's `agent_settled` handler
   — the verified send point (E17: a `turn_end`-boundary send is silently
@@ -171,9 +182,16 @@ decision is the only record there).
   and asserts cut observables, the midstream R1 x5 threshold pin, nudge
   prose VERBATIM in the session after the aborted partial, exactly-one-nudge,
   fail-open, zero-actions-on-clean, the per-run post-mortem state sequences
-  (clean lanes append NOTHING), signal semantics, four selftests (predicate
-  5 vectors; bait<->real-detector incl. the 4-tile CLEAN boundary; decision
-  rule 7 vectors; action-gate 6 vectors + wiring pin), and its own
+  (clean lanes append NOTHING), signal semantics, and the lane's REAL exit
+  status per lane (review round 3, R4 F-1: the runner used to exit 0 for any
+  lane that left a session file, making the "exit 0" assertion vacuous — a
+  hung lane (timeout → 124) or a crash would still snapshot and pass; now
+  lanes whose final assistant message is stopReason=aborted — a22/a23/a27 —
+  must exit 1, the rest 0), four selftests (predicate 5 vectors; bait
+  <->real-detector incl. the 4-tile CLEAN boundary; decision rule 7 vectors;
+  action-gate 6 vectors + the scope-cache cadence pin — the config parsed
+  exactly once across two delivery slices of one message, the regression
+  test for the round-3 dead-cache fix + wiring pin), and its own
   fail-capability (11 mutations go RED — 8 artifact-level + 3 CODE-level:
   mutate `index.ts`, re-run the lane, expect RED, restore byte-identical).
 - `node --experimental-strip-types tools/loop-guard/predicate-selftest.mts`
@@ -185,7 +203,10 @@ decision is the only record there).
   no-double-action conditions): 6 vectors + a wiring pin that both guard
   sites in index.ts route through the predicate. The fail-open direction has
   no lane shape that can exercise it (an abort ends the run), so the vectors
-  are the test.
+  are the test. Also the SCOPE-CACHE CADENCE pin (review round 3): drives
+  the registered handlers through a fake `pi` and counts config parses —
+  exactly once across two delivery slices of one message (hermetic: no rule
+  fires, zero writes; proven RED against the round-2 dropped-fields state).
 
 ## Owner enablement (the flip)
 

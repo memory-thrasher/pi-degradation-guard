@@ -504,15 +504,22 @@ export default function loopGuard(pi: any, _init: any) {
     thinking: 0, thinkingText: "", text: 0, tool: false, cut: false,
     scope: { on: false, mode: "acting", reason: "not computed yet" }, gen: -1,
   };
-  // (round 2 F-2) cut-timer identity: the 50 ms cut must only abort the run it
-  // was scheduled FOR. `cutMsg` = the in-flight message being cut (reference;
-  // cleared by that message's message_end); `msgGen` = the message generation
-  // (bumped on every message_start). If the cut LOSES the race, the nudge
-  // reply's run becomes the activeRun before the timer fires — an
-  // unconditional abort would silently kill the recovery (a21d pins this:
-  // its compliant reply streams ~200 ms).
+  // (round 2 F-2; round 3 R4-F-2 corrected) cut-timer identity: the 50 ms
+  // cut must only abort the run it was scheduled FOR. `msgGen` = the message
+  // generation (bumped on every message_start); `cutMsgGen` = the generation
+  // the cut was scheduled in. If the cut LOSES the race, the nudge reply's
+  // run becomes the activeRun before the timer fires — an unconditional abort
+  // would silently kill the recovery (a21d pins this: its compliant reply
+  // streams ~200 ms).
+  // (round 3) the round-2 reference comparison (`e.message === cutMsg`) was
+  // DEAD: the loop emits message_update with a `{...partialMessage}` COPY and
+  // message_end with the separate `finalMessage` (pi-agent-core
+  // agent-loop.js:309,325), so the two objects never compared equal and the
+  // clear never ran. Both halves now key on the generation: the cut message's
+  // own message_end arrives while msgGen === cutMsgGen (every later message —
+  // the nudge, the reply — has already bumped it), and the fire-time check
+  // rejects a stale fire either way.
   let cutTimer: ReturnType<typeof setTimeout> | null = null;
-  let cutMsg: unknown = null;
   let cutMsgGen = 0;
   let msgGen = 0;
 
@@ -552,17 +559,20 @@ export default function loopGuard(pi: any, _init: any) {
     msgGen += 1;
   }));
 
-  // (round 2 F-2) cut-timer identity: if the cut message ENDS before the
-  // timer fires (the race-lost path), clear the timer — otherwise it would
-  // abort whatever is activeRun at +50 ms (the nudge reply's run). The
-  // fire-time check below is the second half (covers a missing message_end).
+  // (round 3, R4 F-2) cut-timer identity, half 1: if the cut message ENDS
+  // before the timer fires (the race-lost path), clear the timer — otherwise
+  // it would abort whatever is activeRun at +50 ms (the nudge reply's run).
+  // Keyed on the generation (NOT a reference — the round-2 reference half was
+  // dead, see the declaration comment): the cut message is the only assistant
+  // message whose message_end arrives while msgGen === cutMsgGen. This kills
+  // the timer in the race-lost path BEFORE the settled/nudge/reply sequence
+  // begins. The fire-time check below is the second half (covers a missing
+  // message_end).
   pi.on("message_end", safeHandler("message_end", (e: any, _ctx: any) => {
-    if (cutMsg !== null && e?.message === cutMsg) {
-      cutMsg = null;
-      if (cutTimer) {
-        clearTimeout(cutTimer);
-        cutTimer = null;
-      }
+    if (cutTimer && cutMsgGen !== 0 && e?.message?.role === "assistant" && msgGen === cutMsgGen) {
+      clearTimeout(cutTimer);
+      cutTimer = null;
+      cutMsgGen = 0;
     }
   }));
 
@@ -599,7 +609,15 @@ export default function loopGuard(pi: any, _init: any) {
     // (F-1) routed through the shared pure predicate — this site and the
     // turn_end gate must not drift; the lane shape can't exercise this
     // direction, so the selftest vectors are the test.
-    if (!canActPure({ mode: scope.mode, perTurnAny: true, pendingAction: false, actedThisTurn: false, failOpen: failOpenSessions.has(sessionLabel(ctx)) })) return;
+    // (round 3, R4 note) the REAL gate values, not literals: pendingAction is
+    // always null at this site in reachable states (a prior turn's action was
+    // consumed at its agent_settled, which precedes this message) and
+    // actedThisTurn is reset on message_start and only set by this message's
+    // own action (after which mid.cut short-circuits) — so this is
+    // behavior-neutral today, but a site that passes literals can silently
+    // drift from the turn_end site, and the action-gate selftest's wiring pin
+    // counts sites, not values.
+    if (!canActPure({ mode: scope.mode, perTurnAny: true, pendingAction: !!pendingAction, actedThisTurn, failOpen: failOpenSessions.has(sessionLabel(ctx)) })) return;
     const c = Array.isArray(m.content) ? m.content : [];
     let thinking = 0;
     let thinkingText = "";
@@ -617,7 +635,16 @@ export default function loopGuard(pi: any, _init: any) {
         tool = true;
       }
     }
-    mid = { thinking, thinkingText, text, tool, cut: mid.cut };
+    // (round 3, R6 F-1 / R4 F-3) carry scope+gen across the reassignment —
+    // the round-2 fix added them to the declaration and the message_start
+    // reset but DROPPED them here, which made mid.gen undefined after the
+    // first slice and killed the once-per-message cache (the scope was
+    // recomputed — readFileSync + JSON.parse + marker existsSync — on EVERY
+    // ~10 ms delivery slice, in the hot path of a runaway thinking stream,
+    // and the line was a latent TS2739). The cadence is pinned by the
+    // scope-cache vector in action-gate-selftest.mts (config parsed exactly
+    // once across two slices of one message).
+    mid = { thinking, thinkingText, text, tool, cut: mid.cut, scope: mid.scope, gen: mid.gen };
     if (mid.cut || tool || text > 0 || thinking <= 30) return;
     const w = mostCommonTile(thinkingText);
     let rule = "";
@@ -666,19 +693,24 @@ export default function loopGuard(pi: any, _init: any) {
     mid.cut = true;
     const cutCtx = ctx;
     // E15/E16: scheduled OUTSIDE the delivery stack (the WS0 probe's mechanics)
-    // (round 2 F-2): tag the timer with the identity of the run being cut.
-    // The message_end handler clears it if the message ends first (race-lost);
-    // the fire-time check below rejects a stale fire either way.
-    cutMsg = m;
+    // (round 2 F-2; round 3 corrected): tag the timer with the generation of
+    // the run being cut (the round-2 message REFERENCE was dead — copies are
+    // emitted, see the declaration comment). The message_end handler clears
+    // it if the cut message ends first (race-lost, half 1); the fire-time
+    // check below rejects a stale fire either way (half 2).
     cutMsgGen = msgGen;
     if (cutTimer) clearTimeout(cutTimer);
     cutTimer = setTimeout(() => {
       cutTimer = null;
-      // Stale: the cut message already ended (message_end cleared cutMsg), or
-      // a new message started (the nudge reply — msgGen bumped). The activeRun
-      // is no longer ours; aborting here would silently kill the recovery
-      // (a21d pins this: its compliant reply streams ~200 ms).
-      if (cutMsg !== m || msgGen !== cutMsgGen) return;
+      // Stale: a new message started since the cut (msgGen bumped by the
+      // nudge's or the reply's message_start) — the activeRun is no longer
+      // the cut's run; aborting here would silently kill the recovery
+      // (a21d pins this: its compliant reply streams ~200 ms). In the
+      // race-lost path half 1 normally already removed the timer at the cut
+      // message's message_end; this check is the belt for a missing
+      // message_end.
+      if (msgGen !== cutMsgGen) return;
+      cutMsgGen = 0;
       try {
         cutCtx?.abort?.();
       } catch {

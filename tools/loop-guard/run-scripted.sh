@@ -93,5 +93,11 @@ LG_RUNS_DIR="${LG_RUNS_DIR:-$HERE/a2/runs}" bash "$HERE/snapshot-lane.sh" "$RUNN
   exit 1
 }
 rm -rf "$SESSDIR"
-echo "[run-scripted] done"
-exit 0
+echo "[run-scripted] done (lane exit=$RC)"
+# (round 3, R4 F-1) propagate the lane's REAL exit status. Previously the
+# runner exited 0 for ANY lane that left a session file, so the oracle's
+# "exit 0" assertion was vacuous — a hung lane (timeout, RC=124) or a crash
+# would still snapshot and pass. The expected value is per-lane
+# (check-ws3.sh): lanes whose final state is a guard-aborted message exit 1
+# (pi --print propagates the aborted final run), the rest exit 0.
+exit "$RC"

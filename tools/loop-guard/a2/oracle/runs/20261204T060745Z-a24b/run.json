@@ -1,0 +1,11 @@
+{
+  "runname": "a24b",
+  "wall_seconds": 0.011,
+  "first_ts": 1796364465271,
+  "last_ts": 1796364465282,
+  "assistant_turns": 2,
+  "toolcalls": 1,
+  "models": [
+    "clean-think"
+  ]
+}

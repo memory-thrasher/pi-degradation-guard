@@ -3,20 +3,20 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a22 model=r1-burn-slow env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on DEGRADATION_NUDGE_RECURRENCE=1000]
-state pre-offset: 28212 bytes
+state pre-offset: 37318 bytes
 Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
 Operation aborted
 [run-scripted] lane exit=1
 {
   "runname": "a22",
-  "wall_seconds": 0.108,
-  "first_ts": 1796342092021,
-  "last_ts": 1796342092129,
+  "wall_seconds": 0.107,
+  "first_ts": 1796364464255,
+  "last_ts": 1796364464362,
   "assistant_turns": 2,
   "toolcalls": 0,
   "models": [
     "r1-burn-slow"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261203T235452Z-a22
-[run-scripted] done
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261204T060744Z-a22
+[run-scripted] done (lane exit=1)
