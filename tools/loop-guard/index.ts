@@ -78,7 +78,8 @@ const STATE_PATH =
 // in-flight assistant message: the clean-lane corpus (e8a0bdcc, 136 turns)
 // peaked at 3,265 thinking chars (0 turns > 4000) and 4× tile repeats
 // (0 blocks at 5×) — the triggers sit above the legit peaks.
-const BURN_MIDSTREAM_CHARS = 4000;
+// FIX A (2026-12-11): BURN_MIDSTREAM_CHARS now config-driven (degradation_burn_chars, default 24576).
+const BURN_MIDSTREAM_CHARS = 24576; // legacy; overridden by cfg.burn_chars per turn
 const R1_TILE_MIDSTREAM = 5;
 
 // Token approximation for the derived-state window (README documents it): the
@@ -91,6 +92,7 @@ const DEFAULTS = {
   degradation_nudge_recurrence: 20000,
   degradation_nudge_prompt:
     "You seem to be caught in a loop. Reassess your task and methodology to pursue it directly.",
+  degradation_burn_chars: 24576, // ~6.3K tokens; just under medium budget's ~31K-char forced close
 };
 
 type WatchValue = "on" | "subagents" | "off";
@@ -99,6 +101,7 @@ interface Cfg {
   watch: WatchValue;
   recurrence: number;
   prompt: string;
+  burn_chars: number;
 }
 
 // ---------- config: 3 keys, precedence runtime > env > file > default ----------
@@ -108,15 +111,16 @@ interface Cfg {
 interface KeySpec {
   key: keyof typeof DEFAULTS;
   env: string;
-  runtime: "watch" | "recurrence" | "prompt";
+  runtime: "watch" | "recurrence" | "prompt" | "burn_chars";
 }
 const KEYS: KeySpec[] = [
   { key: "degradation_watch", env: "DEGRADATION_WATCH", runtime: "watch" },
   { key: "degradation_nudge_recurrence", env: "DEGRADATION_NUDGE_RECURRENCE", runtime: "recurrence" },
   { key: "degradation_nudge_prompt", env: "DEGRADATION_NUDGE_PROMPT", runtime: "prompt" },
+  { key: "degradation_burn_chars", env: "DEGRADATION_BURN_CHARS", runtime: "burn_chars" },
 ];
 
-let runtimeOverrides: Partial<Record<"watch" | "recurrence" | "prompt", unknown>> = {};
+let runtimeOverrides: Partial<Record<"watch" | "recurrence" | "prompt" | "burn_chars", unknown>> = {};
 
 function readConfigFile(): Record<string, unknown> {
   try {
@@ -125,6 +129,15 @@ function readConfigFile(): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+// Owner fix 2026-12-23 (round-3 R5 F-1): `/degradation ... persist` used to
+// mutate the in-memory config object and never write it back, so the
+// "persisted to config.json" confirmation was a lie — only the current process
+// got the override. Write the full object back in the same 2-space, no-trailing-
+// newline format the live config and the A2.6a swap use.
+function writeConfigFile(file: Record<string, unknown>): void {
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(file, null, 2));
 }
 
 function parseValue(spec: KeySpec, raw: unknown): { value: unknown; error: string | null } {
@@ -139,6 +152,14 @@ function parseValue(spec: KeySpec, raw: unknown): { value: unknown; error: strin
     return {
       value: DEFAULTS.degradation_nudge_recurrence,
       error: `invalid degradation_nudge_recurrence ${JSON.stringify(raw)} -> fail-open: default`,
+    };
+  }
+  if (spec.runtime === "burn_chars") {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) return { value: n, error: null };
+    return {
+      value: DEFAULTS.degradation_burn_chars,
+      error: `invalid degradation_burn_chars ${JSON.stringify(raw)} -> fail-open: default`,
     };
   }
   const s = String(raw ?? "").trim();
@@ -173,7 +194,7 @@ function effectiveCfg(): { cfg: Cfg; sources: Record<string, string>; errors: st
     }
   }
   return {
-    cfg: { watch: out.degradation_watch as WatchValue, recurrence: out.degradation_nudge_recurrence as number, prompt: out.degradation_nudge_prompt as string },
+    cfg: { watch: out.degradation_watch as WatchValue, recurrence: out.degradation_nudge_recurrence as number, prompt: out.degradation_nudge_prompt as string, burn_chars: out.degradation_burn_chars as number },
     sources,
     errors,
   };
@@ -327,10 +348,34 @@ function sessionLabel(ctx: any): string {
 // pre-existing history). The nudge appears in history as a user message, so
 // its prose is present in the file in JSON-escaped form (JSON.stringify of the
 // prose, inner form). Token distances are approximate (CHARS_PER_TOKEN).
+//
+// QUOTE-POISONING FIX (2026-12-11, owner-approved): the scan counts ONLY
+// occurrences inside USER-role messages — the delivery channel of a guard
+// nudge (sendUserMessage, the verified E17 path). A blind substring search
+// also matched the prose wherever it was QUOTED: assistant thinking/text,
+// toolCall arguments, toolResult output, and compaction summaries all carry
+// it once anyone discusses the guard (observed 2026-12-11: 18 occurrences in
+// one session, all from investigating the guard's own false positives, zero
+// nudges ever sent — the quotes made the guard believe a nudge was already
+// in-window, so an R4 fire aborted WITHOUT a nudge instead of nudging).
+// Unparseable lines (the window can start mid-line) are skipped conservatively.
 
 // Exported for the deterministic selftest (decision-selftest.mts, D-aj F2):
 // the §3.4 decision rule is load-bearing (the "no second nudge" invariant)
 // and must not rest on untested code.
+function isUserMessageAt(text: string, idx: number): boolean {
+  const lineStart = text.lastIndexOf("\n", idx - 1) + 1;
+  let lineEnd = text.indexOf("\n", idx);
+  if (lineEnd === -1) lineEnd = text.length;
+  const line = text.slice(lineStart, lineEnd);
+  try {
+    const o = JSON.parse(line);
+    return o?.type === "message" && o?.message?.role === "user";
+  } catch {
+    return false; // truncated line at the window start, or not a message line
+  }
+}
+
 export function scanNudgeProse(sessFile: string | null, prompt: string, windowTokens: number): { found: boolean; distance: number } {
   if (!sessFile) return { found: false, distance: -1 };
   try {
@@ -344,9 +389,17 @@ export function scanNudgeProse(sessFile: string | null, prompt: string, windowTo
       fs.readSync(fd, buf, 0, len, start);
       const text = buf.toString("utf8");
       const needle = JSON.stringify(prompt).slice(1, -1);
-      const idx = text.lastIndexOf(needle);
-      if (idx === -1) return { found: false, distance: -1 };
-      const charsSince = len - idx - needle.length;
+      // last occurrence INSIDE a user-role message (quotes elsewhere don't count)
+      let bestIdx = -1;
+      let from = 0;
+      for (;;) {
+        const idx = text.indexOf(needle, from);
+        if (idx === -1) break;
+        if (isUserMessageAt(text, idx)) bestIdx = idx;
+        from = idx + 1;
+      }
+      if (bestIdx === -1) return { found: false, distance: -1 };
+      const charsSince = len - bestIdx - needle.length;
       return { found: true, distance: Math.max(0, Math.round(charsSince / CHARS_PER_TOKEN)) };
     } finally {
       fs.closeSync(fd);
@@ -435,6 +488,17 @@ function firedThisTurn(before: DetState, after: DetState): { R1: boolean; R2: bo
   return { R1, R2, R4, R5, any: R1 || R2 || R4 || R5 };
 }
 
+// (WS3.4) Midstream burn watcher: R4 class fires only on length, not repetition.
+// OWNER DIRECTION 2026-12-23: a nudge WITHOUT an abort is useless — the abort is
+// what makes the E17 hinge (abort → settled → nudge) deliver the loop-elimination
+// prompt immediately. Fix B's "midstream R4 → nudge-only, NO cut" left the nudge
+// queued until the loop ended on its own; Kwaka 2026-12-22 (R4 burn 24577) then
+// ran 389 s to natural completion and the queued nudge went stale and was dropped
+// (fail-open). So midstream R1 (repetition) AND R4 (burn) both cut now.
+function shouldCutMidstream(ruleKey: string): boolean {
+  return true; // always abort when nudging (owner 2026-12-23); R4 no longer exempt
+}
+
 // (review r1 F-1) the ACTION GATE as an exported pure predicate — the
 // turn_end `canAct` expression and the midstream watcher's fail-open early
 // return both route through it so the two sites cannot drift. The
@@ -499,10 +563,12 @@ export default function loopGuard(pi: any, _init: any) {
   let mid: {
     thinking: number; thinkingText: string; text: number; tool: boolean; cut: boolean;
     scope: { on: boolean; mode: "report-only" | "acting"; reason: string };
+    burnChars: number;
     gen: number;
   } = {
     thinking: 0, thinkingText: "", text: 0, tool: false, cut: false,
-    scope: { on: false, mode: "acting", reason: "not computed yet" }, gen: -1,
+    scope: { on: false, mode: "acting", reason: "not computed yet" },
+    burnChars: DEFAULTS.degradation_burn_chars, gen: -1,
   };
   // (round 2 F-2; round 3 R4-F-2 corrected) cut-timer identity: the 50 ms
   // cut must only abort the run it was scheduled FOR. `msgGen` = the message
@@ -555,7 +621,7 @@ export default function loopGuard(pi: any, _init: any) {
   // ---------- WS3: per-turn state reset ----------
   pi.on("message_start", safeHandler("message_start", (_e: any, _ctx: any) => {
     actedThisTurn = false;
-    mid = { thinking: 0, thinkingText: "", text: 0, tool: false, cut: false, scope: mid.scope, gen: -1 };
+    mid = { thinking: 0, thinkingText: "", text: 0, tool: false, cut: false, scope: mid.scope, burnChars: mid.burnChars, gen: -1 };
     msgGen += 1;
   }));
 
@@ -599,6 +665,13 @@ export default function loopGuard(pi: any, _init: any) {
       const hook = reportOnlyHook();
       const { cfg: scopeCfg } = effectiveCfg();
       mid.scope = scopeFor(scopeCfg, hook);
+      // FIX-A follow-up (2026-12-23): burn_chars is part of the same once-per-
+      // message config read. FIX A had introduced a SEPARATE uncached
+      // effectiveCfg() for burnThreshold, which re-read+re-parsed config on
+      // EVERY delivery slice of a runaway thinking stream — the exact hot-path
+      // regression the scope cache (round 3 F-1) exists to prevent, and the one
+      // action-gate-selftest's scope-cache vector pins. Cache it here.
+      mid.burnChars = scopeCfg.burn_chars;
       mid.gen = msgGen;
     }
     const scope = mid.scope;
@@ -644,17 +717,18 @@ export default function loopGuard(pi: any, _init: any) {
     // and the line was a latent TS2739). The cadence is pinned by the
     // scope-cache vector in action-gate-selftest.mts (config parsed exactly
     // once across two slices of one message).
-    mid = { thinking, thinkingText, text, tool, cut: mid.cut, scope: mid.scope, gen: mid.gen };
+    mid = { thinking, thinkingText, text, tool, cut: mid.cut, scope: mid.scope, burnChars: mid.burnChars, gen: mid.gen };
     if (mid.cut || tool || text > 0 || thinking <= 30) return;
     const w = mostCommonTile(thinkingText);
     let rule = "";
     let ruleKey = "";
     let stats: Record<string, unknown> = {};
+    const burnThreshold = mid.burnChars; // cached once per message (scope block); no per-slice config read
     if (w && w.n >= R1_TILE_MIDSTREAM) {
       ruleKey = "R1";
       rule = `R1 attractor x${w.n} '${w.tile.slice(0, 50)}' (midstream)`;
       stats = { r1_max: w.n };
-    } else if (thinking > BURN_MIDSTREAM_CHARS) {
+    } else if (thinking > burnThreshold) {
       ruleKey = "R4";
       rule = `burn ${thinking} chars (midstream watcher: no tool/text yet)`;
       stats = { r4_chars: thinking };
@@ -683,14 +757,24 @@ export default function loopGuard(pi: any, _init: any) {
     appendLog(l);
     writeSignal(l, dec, "acting", dec.would === "nudge" ? "nudge (prose sent from agent_settled)" : "abort (no second nudge — fail open)");
     lastSignalActioned = true;
-    pendingAction = {
-      kind: dec.would, reason: dec.reason, rule, distance: scan.distance, ts: Date.now(),
-      session: label, cutKind: "midstream", prose: cfg.prompt, watch: cfg.watch,
-      recurrence: cfg.recurrence, rules,
-    };
-    appendPostMortem({ ts: l.ts, watch: cfg.watch, rules, action: dec.would, nudge_distance_tokens: l.nudge_distance_tokens, reason: `midstream cut: ${rule}; ${dec.reason}` });
     actedThisTurn = true;
     mid.cut = true;
+    
+    // Owner 2026-12-23: always abort when nudging (nudge-without-abort is useless).
+    // Midstream R1 (repetition) and R4 (burn) both cut; the nudge rides the
+    // E17 hinge from agent_settled of the aborted run instead of sitting queued.
+    const shouldCut = shouldCutMidstream(ruleKey);
+    
+    pendingAction = {
+      kind: dec.would, reason: dec.reason, rule, distance: scan.distance, ts: Date.now(),
+      session: label, cutKind: shouldCut ? "midstream" : "none", prose: cfg.prompt, watch: cfg.watch,
+      recurrence: cfg.recurrence, rules,
+    };
+    appendPostMortem({ ts: l.ts, watch: cfg.watch, rules, action: dec.would, nudge_distance_tokens: l.nudge_distance_tokens, reason: `midstream ${shouldCut ? "cut" : "nudge-only"}: ${rule}; ${dec.reason}` });
+
+    // shouldCutMidstream() is unconditionally true (owner 2026-12-23: always
+    // abort when nudging), so there is no nudge-only early return any more —
+    // every midstream fire (R1 and R4) schedules the cut below.
     const cutCtx = ctx;
     // E15/E16: scheduled OUTSIDE the delivery stack (the WS0 probe's mechanics)
     // (round 2 F-2; round 3 corrected): tag the timer with the generation of
@@ -743,6 +827,7 @@ export default function loopGuard(pi: any, _init: any) {
       detState,
       e?.message ?? null,
       Array.isArray(e?.toolResults) ? e.toolResults : [],
+      cfg.burn_chars,
     );
     const result = stateResult(detState);
     const label = sessionLabel(ctx);
@@ -876,8 +961,18 @@ export default function loopGuard(pi: any, _init: any) {
   }));
 
   // ---------- /degradation command (in-session configuration) ----------
-  // status | watch on|subagents|off | nudge-recurrence N | nudge-prompt "..."
+  // status | watch on|subagents|off | nudge-recurrence N | burn-chars N | nudge-prompt "..."
   // Runtime-scoped by default; a trailing `persist` writes config.json.
+  //
+  // OUTPUT (fixed 2026-12-11): pi DISCARDS the handler's return value — the
+  // 1.9.1 bundle dispatches with `await command.handler(args, ctx), !0` and
+  // never reads the result (verified in dist/bundle/chunks/chunk-6RC3ZVZ7.js).
+  // The {text} return shape silently produced NO output — the cause of the
+  // "`/degradation status` produced no output" report. Output must go through
+  // ctx.ui.notify: notify → showStatus → ThemedText → Text.render →
+  // wrapTextWithAnsi, which SPLITS ON \n — multi-line text renders correctly
+  // (verified through the render chain). Headless: notify is a no-op/console —
+  // safe to call unconditionally. The {text} return is kept as belt-and-braces.
 
   const renderStatus = (withSources: boolean): string => {
     const { cfg, sources, errors } = effectiveCfg();
@@ -886,6 +981,7 @@ export default function loopGuard(pi: any, _init: any) {
       `loop-guard: mode=${scope.mode} (${scope.reason})`,
       `  degradation_watch: ${cfg.watch}${withSources ? `  [${sources.degradation_watch}]` : ""}`,
       `  degradation_nudge_recurrence: ${cfg.recurrence}${withSources ? `  [${sources.degradation_nudge_recurrence}]` : ""}`,
+      `  degradation_burn_chars: ${cfg.burn_chars}${withSources ? `  [${sources.degradation_burn_chars}]` : ""}`,
       `  degradation_nudge_prompt: ${JSON.stringify(cfg.prompt)}${withSources ? `  [${sources.degradation_nudge_prompt}]` : ""}`,
       `  subagent-detection: ${JSON.stringify(isSubagentInstance())}`,
       `  report-only hook: ${reportOnlyHook()}`,
@@ -897,46 +993,76 @@ export default function loopGuard(pi: any, _init: any) {
     return lines.join("\n");
   };
 
+  // emit: deliver the text through ctx.ui.notify (the ONLY channel pi renders
+  // for command output) and also return {text} for hosts that may consume it.
+  // Fail-open: a notify failure must never break the command.
+  const emit = (ctx: any, text: string, type = "info"): { text: string } => {
+    try {
+      ctx?.ui?.notify?.(text, type);
+    } catch {
+      /* fail-open */
+    }
+    return { text };
+  };
+
   pi.registerCommand("degradation", {
     description:
-      "Degradation guard: /degradation status | watch on|subagents|off | nudge-recurrence N | nudge-prompt \"...\"  [persist]",
-    handler: async (args: any) => {
+      "Degradation guard: /degradation status | watch on|subagents|off | nudge-recurrence N | burn-chars N | nudge-prompt \"...\"  [persist]",
+    handler: async (args: any, ctx: any) => {
       try {
         const raw = String(args ?? "").trim();
         const tokens = raw.length ? raw.split(/\s+/) : [];
         const cmd = tokens[0] ?? "status";
         const persist = tokens[tokens.length - 1] === "persist" && tokens.length > 1;
-        const body = tokens.slice(1, persist ? -1 : 1);
+        // (fixed 2026-12-11) the original `tokens.slice(1, persist ? -1 : 1)`
+        // evaluated to slice(1,1) = [] when persist was absent, so NO argument
+        // subcommand ever matched without a trailing `persist` (latent since
+        // 2026-11-07; only bare `status` and the `... persist` form worked).
+        const body = persist ? tokens.slice(1, -1) : tokens.slice(1);
         if (cmd === "status") {
-          return { text: renderStatus(true) };
+          return emit(ctx, renderStatus(true));
         }
         const file = readConfigFile();
         if (cmd === "watch" && body.length >= 1) {
           const v = body[0];
           if (v !== "on" && v !== "subagents" && v !== "off") {
-            return { text: `invalid watch value ${JSON.stringify(v)} (want on|subagents|off)` };
+            return emit(ctx, `invalid watch value ${JSON.stringify(v)} (want on|subagents|off)`);
           }
           runtimeOverrides.watch = v;
-          if (persist) file.degradation_watch = v;
-          return { text: `degradation_watch = ${v} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false) };
+          if (persist) { file.degradation_watch = v; writeConfigFile(file); }
+          return emit(ctx, `degradation_watch = ${v} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false));
         }
         if (cmd === "nudge-recurrence" && body.length >= 1) {
           const n = Number(body[0]);
-          if (!Number.isFinite(n)) return { text: `invalid nudge-recurrence ${JSON.stringify(body[0])} (want an integer; < 0 = no nudge)` };
+          if (!Number.isFinite(n)) return emit(ctx, `invalid nudge-recurrence ${JSON.stringify(body[0])} (want an integer; < 0 = no nudge)`);
           runtimeOverrides.recurrence = n;
-          if (persist) file.degradation_nudge_recurrence = n;
-          return { text: `degradation_nudge_recurrence = ${n} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false) };
+          if (persist) { file.degradation_nudge_recurrence = n; writeConfigFile(file); }
+          return emit(ctx, `degradation_nudge_recurrence = ${n} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false));
+        }
+        if (cmd === "burn-chars" && body.length >= 1) {
+          const n = Number(body[0]);
+          if (!Number.isFinite(n) || n < 0) return emit(ctx, `invalid burn-chars ${JSON.stringify(body[0])} (want a non-negative integer)`);
+          runtimeOverrides.burn_chars = n;
+          if (persist) { file.degradation_burn_chars = n; writeConfigFile(file); }
+          return emit(ctx, `degradation_burn_chars = ${n} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false));
         }
         if (cmd === "nudge-prompt") {
-          const prose = raw.slice(raw.indexOf(cmd) + cmd.length).trim().replace(/^["']|["']$/g, "");
-          if (prose.length === 0) return { text: "nudge-prompt needs a non-empty prose argument" };
+          // Owner fix 2026-12-23 (round-3 R5 F-1): strip the trailing `persist`
+          // token from the prose BEFORE unquoting. The old code sliced from
+          // `raw` (which still contains ` persist`), so
+          // `nudge-prompt "..." persist` stored `..." persist` — the closing
+          // quote plus the flag — as the prompt.
+          let rest = raw.slice(raw.indexOf(cmd) + cmd.length);
+          if (persist) rest = rest.replace(/\s+persist\s*$/, "");
+          const prose = rest.trim().replace(/^["']|["']$/g, "");
+          if (prose.length === 0) return emit(ctx, "nudge-prompt needs a non-empty prose argument");
           runtimeOverrides.prompt = prose;
-          if (persist) file.degradation_nudge_prompt = prose;
-          return { text: `degradation_nudge_prompt = ${JSON.stringify(prose)} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false) };
+          if (persist) { file.degradation_nudge_prompt = prose; writeConfigFile(file); }
+          return emit(ctx, `degradation_nudge_prompt = ${JSON.stringify(prose)} (${persist ? "persisted to config.json" : "runtime, this session only"})\n` + renderStatus(false));
         }
-        return { text: `unknown /degradation subcommand ${JSON.stringify(cmd)} — try: status | watch on|subagents|off | nudge-recurrence N | nudge-prompt "..."  [persist]` };
+        return emit(ctx, `unknown /degradation subcommand ${JSON.stringify(cmd)} — try: status | watch on|subagents|off | nudge-recurrence N | burn-chars N | nudge-prompt "..."  [persist]`);
       } catch (err) {
-        return { text: `/degradation error (fail-open): ${(err as Error)?.message ?? String(err)}` };
+        return emit(ctx, `/degradation error (fail-open): ${(err as Error)?.message ?? String(err)}`, "error");
       }
     },
   });

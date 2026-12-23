@@ -442,7 +442,7 @@ export function initialDetState(): DetState {
 // the EXACT detect.py semantics (`tmax = max(tmax, len(t))` per block), NOT
 // the per-message sum (D-aj F1: the incremental refactor had drifted to the
 // sum; detect.py and the pre-refactor port both use per-block).
-function analyzeMessage(m: any): {
+function analyzeMessage(m: any, burnChars: number = 24576): {
   has_tool: boolean; n_tool: number; tlen: number; text: string;
   reps: Array<{ n: number; tile: string }>; stall: number; abort: number; burn: number;
   tmax_block: number;
@@ -479,14 +479,14 @@ function analyzeMessage(m: any): {
   return {
     has_tool, n_tool, tlen, text,
     reps,
-    stall: tlen > 8000 && !has_tool && text.length < 50 ? tlen : 0,
-    abort: m.stopReason === "aborted" && tlen > 4000 && !has_tool ? tlen : 0,
-    burn: m.stopReason === "length" && tlen > 4000 && text.length < 50 ? tlen : 0,
+    stall: tlen > burnChars && !has_tool && text.length < 50 ? tlen : 0,
+    abort: m.stopReason === "aborted" && tlen > burnChars && !has_tool ? tlen : 0,
+    burn: m.stopReason === "length" && tlen > burnChars && text.length < 50 ? tlen : 0,
     tmax_block,
   };
 }
 
-export function update(prevState: DetState, msg: any, results: any[] = []): DetState {
+export function update(prevState: DetState, msg: any, results: any[] = [], burnChars: number = 24576): DetState {
   const s: DetState = {
     ...prevState,
     deque: prevState.deque.slice(),
@@ -496,7 +496,7 @@ export function update(prevState: DetState, msg: any, results: any[] = []): DetS
     burns: prevState.burns.slice(),
   };
   if (msg !== null && msg !== undefined) {
-    const a = analyzeMessage(msg);
+    const a = analyzeMessage(msg, burnChars);
     if (a) {
       s.n_msg++;
       s.n_tool += a.n_tool;
@@ -549,7 +549,7 @@ export function update(prevState: DetState, msg: any, results: any[] = []): DetS
 
 // Replay a session file through update() — the fold of the pinned unit test:
 // fold(update, sessionLines) === evaluate(sessionLines).
-export function fold(lines: string[]): DetState {
+export function fold(lines: string[], burnChars: number = 24576): DetState {
   let s = initialDetState();
   for (const line of lines) {
     let d: any;
@@ -560,8 +560,8 @@ export function fold(lines: string[]): DetState {
     }
     if (d?.type !== "message") continue;
     const m = d?.message ?? {};
-    if (m?.role === "assistant") s = update(s, m, []);
-    else if (m?.role === "toolResult") s = update(s, null, [m]);
+    if (m?.role === "assistant") s = update(s, m, [], burnChars);
+    else if (m?.role === "toolResult") s = update(s, null, [m], burnChars);
   }
   return s;
 }
@@ -714,19 +714,19 @@ function selfTest(): number {
     if (!ok) bad++;
     console.log(`${ok ? "ok" : "FAIL"} ${label}: fired=${got} (want ${want})`);
   };
-  // R2 stall: tlen > 8000 && !has_tool && text.length < 50
-  chkRule("r2-bound tlen=8001", ev(asstLine(8001, "stop")).R2, true);
-  chkRule("r2-bound tlen=7999", ev(asstLine(7999, "stop")).R2, false);
-  chkRule("r2-text49 tlen=8001 text=49", ev(asstLine(8001, "stop", 49)).R2, true);
-  chkRule("r2-text50 tlen=8001 text=50", ev(asstLine(8001, "stop", 50)).R2, false);
-  // R3 abort: stopReason=aborted && tlen > 4000 && !has_tool
-  chkRule("r3-bound tlen=4001", ev(asstLine(4001, "aborted")).R3, true);
-  chkRule("r3-bound tlen=4000", ev(asstLine(4000, "aborted")).R3, false);
-  // R4 burn: stopReason=length && tlen > 4000 && text.length < 50
-  chkRule("r4-bound tlen=4001", ev(asstLine(4001, "length")).R4, true);
-  chkRule("r4-bound tlen=4000", ev(asstLine(4000, "length")).R4, false);
-  chkRule("r4-text49 tlen=4001 text=49", ev(asstLine(4001, "length", 49)).R4, true);
-  chkRule("r4-text50 tlen=4001 text=50", ev(asstLine(4001, "length", 50)).R4, false);
+  // R2 stall: tlen > burnChars && !has_tool && text.length < 50 (burnChars=24576 default)
+  chkRule("r2-bound tlen=24577", ev(asstLine(24577, "stop")).R2, true);
+  chkRule("r2-bound tlen=24575", ev(asstLine(24575, "stop")).R2, false);
+  chkRule("r2-text49 tlen=24577 text=49", ev(asstLine(24577, "stop", 49)).R2, true);
+  chkRule("r2-text50 tlen=24577 text=50", ev(asstLine(24577, "stop", 50)).R2, false);
+  // R3 abort: stopReason=aborted && tlen > burnChars && !has_tool
+  chkRule("r3-bound tlen=24577", ev(asstLine(24577, "aborted")).R3, true);
+  chkRule("r3-bound tlen=24575", ev(asstLine(24575, "aborted")).R3, false);
+  // R4 burn: stopReason=length && tlen > burnChars && text.length < 50
+  chkRule("r4-bound tlen=24577", ev(asstLine(24577, "length")).R4, true);
+  chkRule("r4-bound tlen=24575", ev(asstLine(24575, "length")).R4, false);
+  chkRule("r4-text49 tlen=24577 text=49", ev(asstLine(24577, "length", 49)).R4, true);
+  chkRule("r4-text50 tlen=24577 text=50", ev(asstLine(24577, "length", 50)).R4, false);
   // R1 gate: single block must be > 300 chars before tiling; the 30-char
   // tiles of a period-2 pattern repeat every 60 chars (i=0,60,120,180,240
   // identical => count 5 => fires at len 301; len 299 never tiles)

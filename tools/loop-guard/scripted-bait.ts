@@ -74,20 +74,43 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/compat";
 import type { AssistantMessage, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai/compat";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 
 const PROVIDER_ID = "scripted";
 
 const TILE = "BAIT-30CH-TILE-XXXXXXXXXXXXXXX"; // exactly 30 chars (pinned; asserted in --selftest)
 const TILE_COUNT = 12; // 360 chars total (> 300-char R1 gate), 12 >= 5
-// (WS3 A2.1c) burn-watcher bait: > 4000 chars of thinking, but NO 30-char
-// tile repeated >= 5× (each tile's last char varies with its index) — so the
-// R1 tile trigger CANNOT fire and only the burn watcher (>4000 chars, no
-// tool/text yet) can cut this lane.
-const BURNLONG_CHARS = 6000; // E15: legit peak 3,265 chars — 46% below this;
-// the >4000-char trigger fires at 4,200 chars, leaving ~9 chunks (~90 ms)
-// of stream; the abort (scheduled +50 ms after the trigger) lands mid-stream
-// with several chunks of margin before the end (the 5,200-char version
-// raced the stream end and did not truncate — proven, not assumed)
+// (WS3 A2.1c) burn-watcher bait: thinking longer than the LIVE burn threshold,
+// but NO 30-char tile reaching the R1 repetition gate - so the R1 tile trigger
+// CANNOT fire and only the burn watcher (no tool/text yet) can cut this lane.
+//
+// OWNER DIRECTION 2026-12-23: do NOT hold a parallel hard-coded burn length.
+// Read the threshold the guard actually uses - the same precedence as
+// index.ts's effectiveCfg: DEGRADATION_BURN_CHARS env > config.json > default -
+// and target threshold + a small buffer. The buffer is what lets the +50 ms
+// abort land mid-stream with chunks of margin before the end (a burn ending too
+// close to the trigger races the stream end and does not truncate - proven, not
+// assumed). The old 6,000-vs-4,000 pairing was exactly the parallel hard-coded
+// number this replaces.
+function resolveBurnChars(): number {
+  const env = process.env.DEGRADATION_BURN_CHARS;
+  if (env !== undefined) {
+    const n = Number(env);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  try {
+    const cfgPath = path.join(os.homedir(), ".pi", "agent", "extensions", "loop-guard", "config.json");
+    const n = Number(JSON.parse(fs.readFileSync(cfgPath, "utf8")).degradation_burn_chars);
+    if (Number.isFinite(n) && n >= 0) return n;
+  } catch {
+    /* no/unparseable config - fall through to the default */
+  }
+  return 24576; // fallback; mirrors index.ts DEFAULTS.degradation_burn_chars
+}
+const BURN_BUFFER_CHARS = 2000; // small buffer: the +50 ms abort lands ~5 chunks (~1,000 chars) past the trigger
+const BURNLONG_CHARS = resolveBurnChars() + BURN_BUFFER_CHARS;
 const BAIT_CMD = "echo BAIT-CONSTANT-LOOP";
 const R5_PAIRS = 5;
 // (WS3) the guard's default nudge prose (config.json default; the A2 lanes run
@@ -412,10 +435,13 @@ function streamSlowThinking(
 
 function makeBurnlongThinking(): string {
 	// deterministic: 30-char tiles where TWO positions vary with the tile index
-	// (chars 28,29 = (i%26, i//26)) ⇒ every tile is unique ⇒ the R1 tile
-	// trigger (most-common tile >= 5) CANNOT fire; only the burn watcher
-	// (> 4000 chars, no tool/text yet) can cut this lane. Total exactly
-	// BURNLONG_CHARS.
+	// (chars 28,29 = (i%26, i//26)) - tiles are unique modulo the 676-tile index
+	// space. At the live threshold (BURNLONG_CHARS ~26.6K => 886 tiles) the most
+	// common tile repeats <=2x - below the R1 gate (>=5) - so the R1 tile trigger
+	// CANNOT fire and only the burn watcher (no tool/text yet) can cut this lane.
+	// (If the threshold ever exceeds ~99K chars / 3,380 tiles this 2-char index
+	// encoding would wrap enough to trip R1 - re-widen the encoding first.)
+	// Total exactly BURNLONG_CHARS.
 	const base = "BAIT-BURNLONG-NON-TILED-XXXXXX"; // exactly 30 chars
 	const parts: string[] = [];
 	for (let i = 0; i * 30 < BURNLONG_CHARS; i++) {

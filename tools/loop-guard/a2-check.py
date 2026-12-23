@@ -33,6 +33,32 @@ def load_lines(path):
     return out
 
 
+def resolve_burn_chars():
+    """Mirror the guard's burn-threshold precedence (index.ts effectiveCfg):
+    DEGRADATION_BURN_CHARS env > config.json > default. Owner 2026-12-23: the
+    a21c expectations must track the LIVE threshold, not a parallel hard-coded
+    number (the old 4000/6000 pair drifted the moment FIX A raised the
+    threshold to 24576)."""
+    env = os.environ.get("DEGRADATION_BURN_CHARS")
+    if env is not None:
+        try:
+            n = float(env)
+            if n >= 0:
+                return int(n)
+        except ValueError:
+            pass
+    try:
+        cfg_path = os.path.join(os.path.expanduser("~"), ".pi", "agent",
+                                "extensions", "loop-guard", "config.json")
+        with open(cfg_path) as f:
+            n = float(json.load(f).get("degradation_burn_chars"))
+        if n >= 0:
+            return int(n)
+    except Exception:
+        pass
+    return 24576  # fallback; mirrors index.ts DEFAULTS.degradation_burn_chars
+
+
 def load_session(path):
     out = []
     if not os.path.exists(path):
@@ -432,20 +458,30 @@ def main():
 
     # ------------------------------------------------------------------ a21c
     if case == "a21c":
+        # Owner 2026-12-23: threshold-derived, no parallel hard-coded burn
+        # number. Read the same threshold the lane/guard use (env > config >
+        # default); the trigger fires at the first 200-char chunk above it.
+        thr = resolve_burn_chars()
         cuts = lines("midstream-cut")
+        burn_detail = (cuts[0].get("detail") or "") if cuts else ""
+        m_burn = re.search(r"burn (\d+) chars", burn_detail)
+        burn_n = int(m_burn.group(1)) if m_burn else -1
         if len(cuts) == 1 and cuts[0].get("action") == "nudge" and "R4" in (cuts[0].get("rules") or {}) \
-           and "R1" not in (cuts[0].get("rules") or {}) and "burn 4200 chars" in (cuts[0].get("detail") or ""):
-            c.ok("burn-watcher cut line (R4 class, no R1, 'burn 4200 chars')")
+           and "R1" not in (cuts[0].get("rules") or {}) and thr < burn_n <= thr + 300:
+            c.ok(f"burn-watcher cut line (R4 class, no R1, 'burn {burn_n} chars' just above threshold {thr})")
         else:
-            c.bad("burn-watcher cut", f"got {[ (l.get('action'), l.get('rules')) for l in cuts ]}")
+            c.bad("burn-watcher cut", f"got {[ (l.get('action'), l.get('rules')) for l in cuts ]} detail={burn_detail!r}")
         ns = lines("nudge-sent")
         if len(ns) == 1:
             c.ok("nudge-sent")
         else:
             c.bad("nudge-sent", f"got {len(ns)}")
         ab = find_aborted_assistants()
-        if len(ab) == 1 and 4000 < think_len(ab[0][1]) < 6000:
-            c.ok(f"aborted partial truncated mid-burn (thinking {think_len(ab[0][1])} in (4000, 6000))")
+        # truncated mid-burn: longer than the threshold (the cut fired after it
+        # was crossed), shorter than the full burn (threshold + the lane's
+        # 2,000-char buffer) so it did not run to the end.
+        if len(ab) == 1 and thr < think_len(ab[0][1]) < thr + 2000:
+            c.ok(f"aborted partial truncated mid-burn (thinking {think_len(ab[0][1])} in ({thr}, {thr + 2000}))")
         else:
             c.bad("aborted partial", f"got {[(i, think_len(m)) for i, m in ab]}")
         idx_nudge = None

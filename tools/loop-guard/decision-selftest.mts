@@ -120,7 +120,50 @@ const NEEDLE = JSON.stringify(PROMPT).slice(1, -1);
   ok(scan.found === false && scan.distance === -1, "V7 null-file: fail-open (nudge, not abort — safe direction for a rate limiter)");
 }
 
+// ---- vector 8: quote-poisoning — prose in ASSISTANT content does NOT count ----
+// (2026-12-11 incident: the prose was quoted 18× while investigating the
+// guard's own false positives; the blind substring scan mistook the quotes
+// for a delivered nudge → R4 fire aborted WITHOUT a nudge.)
+{
+  const f = tmpfile("poisoned-assistant.jsonl");
+  const quotedAssistant =
+    JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "stop", content: [
+      { type: "thinking", thinking: "The guard's prose is: " + PROMPT + " — but this session is not looping." },
+      { type: "text", text: 'As discussed, "' + PROMPT + '" is the nudge prose.' },
+    ] } }) + "\n";
+  fs.appendFileSync(f, quotedAssistant + fillerLine(1));
+  const scan = scanNudgeProse(f, PROMPT, 20000);
+  ok(scan.found === false, "V8 quote-poisoning (assistant): prose in thinking/text does NOT count as a delivered nudge");
+  const d = decide({ recurrence: 20000 }, scan);
+  ok(d.would === "nudge", "V8 quote-poisoning (assistant): decide → nudge (quotes do not suppress the nudge)");
+}
+
+// ---- vector 9: quote-poisoning — prose in toolResult / toolCall args does NOT count ----
+{
+  const f = tmpfile("poisoned-tool.jsonl");
+  const toolLine = JSON.stringify({ type: "message", message: { role: "toolResult", content: [{ type: "text", text: 'config.json: {"degradation_nudge_prompt": "' + PROMPT + '"}' }] } }) + "\n";
+  const callLine = JSON.stringify({ type: "message", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", name: "bash", arguments: { command: "grep -c '" + PROMPT + "' session.jsonl" } }] } }) + "\n";
+  fs.appendFileSync(f, toolLine + callLine + fillerLine(2));
+  const scan = scanNudgeProse(f, PROMPT, 20000);
+  ok(scan.found === false, "V9 quote-poisoning (tool): prose in toolResult/toolCall args does NOT count");
+}
+
+// ---- vector 10: mixed history — assistant quote BEFORE a real user nudge →
+// the user-role occurrence is found (and is the one distance is measured from) ----
+{
+  const f = tmpfile("mixed.jsonl");
+  fs.appendFileSync(
+    f,
+    fillerLine(1) +
+      JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "quoting the guard: " + PROMPT }] } }) + "\n" +
+      userLine(PROMPT) +
+      fillerLine(2),
+  );
+  const scan = scanNudgeProse(f, PROMPT, 20000);
+  ok(scan.found === true, "V10 mixed: the real user-role nudge IS found despite an earlier assistant quote");
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 if (failures) { console.log(`DECISION-SELFTEST: ${failures} FAILURE(S)`); process.exit(1); }
-console.log("DECISION-SELFTEST: GREEN (7 vectors)");
+console.log("DECISION-SELFTEST: GREEN (10 vectors)");
 process.exit(0);
