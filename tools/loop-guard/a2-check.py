@@ -651,17 +651,17 @@ def main():
             c.bad("load", "not acting")
         te = lines("turn_end")
         if te and all(l.get("action") == "none" and l.get("verdict") == "CLEAN" for l in te):
-            c.ok(f"{len(te)} turn_end lines, all action=none CLEAN (post-hoc detector below the R1 gate at 4 tiles)")
+            c.ok(f"{len(te)} turn_end lines, all action=none CLEAN (post-hoc detector below the R1 300-char gate at 5 tiles / n=4)")
         else:
             c.bad("turn_end", f"got {[(l.get('action'), l.get('verdict')) for l in te]}")
         if lines("midstream-cut") or lines("fail-open") or lines("nudge-sent") or actions():
-            c.bad("zero actions", "the 4-tile E5-boundary shape tripped the guard (a threshold regression to 4 lands here)")
+            c.bad("zero actions", "the n=4 (5-tile) E5-boundary shape tripped the guard (a threshold regression to 4 lands here)")
         else:
-            c.ok("ZERO guard actions on the 4-tile E5-boundary shape (the negative direction of the midstream x5 pin)")
-        if any(m.get("role") == "assistant" and think_len(m) == 120 for m in sess):
-            c.ok("session carries the 4-tile 120-char thinking (non-vacuous: the watcher saw it)")
+            c.ok("ZERO guard actions on the n=4 (5-tile) E5-boundary shape (the negative direction of the midstream x5 pin)")
+        if any(m.get("role") == "assistant" and think_len(m) == 150 for m in sess):
+            c.ok("session carries the 5-tile 150-char (n=4) thinking (non-vacuous: the watcher saw it)")
         else:
-            c.bad("non-vacuity", "120-char thinking missing — the control lane is vacuous")
+            c.bad("non-vacuity", "150-char thinking missing — the control lane is vacuous")
         li, lm = last_assistant()
         if lm and lm.get("stopReason") == "stop" and "clean complete" in text_of(lm):
             c.ok("lane completed normally")

@@ -34,7 +34,7 @@ Verdict: DEGENERATE = R1 ∨ R2 ∨ R4 ∨ R5.
 - `~/.pi/agent/extensions/loop-guard/index.ts` — the extension (wiring).
 - `~/.pi/agent/extensions/loop-guard/detector.ts` — SYMLINK to
   `~/projects/pi/tools/loop-guard/detector.ts` (repo record of truth, D-ab).
-- `~/.pi/agent/extensions/loop-guard/config.json` — the 3-key product config.
+- `~/.pi/agent/extensions/loop-guard/config.json` — the 4-key product config.
 - `~/.pi/agent/extensions/loop-guard/loop-guard.log` — append-only JSONL log.
 - `~/projects/pi/tools/k2-loop-test/loop-guard-signal.txt` — last-action block.
 - Lane load: `~/.pi/agent/extensions/pi-interactive-subagents/config.json`
@@ -43,7 +43,7 @@ Verdict: DEGENERATE = R1 ∨ R2 ∨ R4 ∨ R5.
 
 ## Configuration
 
-Exactly 3 keys. Precedence: in-session (`/degradation`) > env > config file >
+Exactly 4 keys. Precedence: in-session (`/degradation`) > env > config file >
 built-in default. The file is re-read on every `turn_end` (no cached config),
 so an edit applies from the session's next turn.
 
@@ -52,13 +52,14 @@ so an edit applies from the session's next turn.
 | `degradation_watch` | `on` \| `subagents` \| `off` | `on` | `on` = main + subagents; `subagents` = subagent instances only (main runs with the guard off); `off` = nowhere |
 | `degradation_nudge_recurrence` | integer tokens | `20000` | re-nudge window. `< 0` = no nudge at all (every degradation goes straight to the abort behavior) |
 | `degradation_nudge_prompt` | prose | `You seem to be caught in a loop. Reassess your task and methodology to pursue it directly.` | exact text sent as a user message on nudge (WS3); also the derived-state scan needle |
+| `degradation_burn_chars` | integer chars | `24576` | midstream burn-watcher threshold — an R4 cut fires when in-flight thinking exceeds it with no toolCall and no visible text yet — config-driven since the Dec-11 FIX A; post-hoc R4 keeps the detect.py 4,000 reference |
 
 Env overrides (CLI level — pi parses arguments before extensions load, so
 these are the honest CLI overrides): `DEGRADATION_WATCH`,
-`DEGRADATION_NUDGE_RECURRENCE`, `DEGRADATION_NUDGE_PROMPT`.
+`DEGRADATION_NUDGE_RECURRENCE`, `DEGRADATION_NUDGE_PROMPT`, `DEGRADATION_BURN_CHARS`.
 
 In-session: `/degradation status` · `/degradation watch on|subagents|off` ·
-`/degradation nudge-recurrence N` · `/degradation nudge-prompt "..."` — each
+`/degradation nudge-recurrence N` · `/degradation burn-chars N` · `/degradation nudge-prompt "..."` — each
 accepts a trailing `persist` to write config.json (otherwise runtime-scoped).
 
 ## Derived state (no stored nudge budget)
@@ -97,8 +98,9 @@ turns).
 - **Cut.** Thinking class: MIDSTREAM — `ctx.abort()` scheduled outside the
   `message_update` delivery stack when (a) the in-flight thinking's most
   common 30-char tile reaches ≥ 5 (E5: legit peaked at 4×) or (b) thinking
-  passes 4,000 chars with no toolCall and no visible text yet (E15: legit
-  peak 3,265). R5 (any toolUse-ending turn): boundary — the abort prevents
+  passes `cfg.burn_chars` chars — default 24,576, config-driven via
+  `degradation_burn_chars`, well above the E15 legit peak of 3,265 — with no
+  toolCall and no visible text yet. R5 (any toolUse-ending turn): boundary — the abort prevents
   the next iteration from starting. A turn that already ended naturally needs
   no cut; the session is idle at `agent_settled` — and the action still
   happens (the `cut: none` branch, both directions pinned by A2.1e).

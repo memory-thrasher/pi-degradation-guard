@@ -156,6 +156,22 @@ console.log(
 );
 if (!wiringOk) fail++;
 
+// R6 F-1 wiring pin (round 5): the F-1 fix's turn_end half — update() no longer
+// threaded with cfg.burn_chars — has no behavioral pin (every oracle stays green
+// under a re-threading at the DEFAULT config, because the a21c banked burn of
+// 25,600 still exceeds 24,576 and no lane sets DEGRADATION_BURN_CHARS). The
+// owner's round-4 F-2 no-test disposition was about NON-DEFAULT burn_chars
+// values and does not cover this regression-test gap. Structural pin:
+// cfg.burn_chars must appear exactly twice in index.ts (the legacy
+// BURN_MIDSTREAM_CHARS comment + the status render). Re-threading it into the
+// turn_end update() call makes it 3 -> RED.
+const burnSites = (src.match(/cfg\.burn_chars/g) || []).length;
+const burnWiringOk = burnSites === 2;
+console.log(
+  `${burnWiringOk ? "ok" : "FAIL"} wiring: ${burnSites} cfg.burn_chars sites in index.ts (want 2: legacy comment + status render; a re-threaded turn_end update() would make 3)`,
+);
+if (!burnWiringOk) fail++;
+
 if (fail > 0) {
   console.error(`ACTION-GATE-SELFTEST: ${fail} FAILURE(S)`);
   process.exit(1);

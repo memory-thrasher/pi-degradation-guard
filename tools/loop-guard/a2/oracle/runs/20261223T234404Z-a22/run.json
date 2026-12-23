@@ -1,0 +1,11 @@
+{
+  "runname": "a22",
+  "wall_seconds": 0.107,
+  "first_ts": 1798069443907,
+  "last_ts": 1798069444014,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "r1-burn-slow"
+  ]
+}

@@ -1,8 +1,0 @@
-loop-guard signal 2026-12-23T18:56:51.762Z
-session: 01a2a443-6bd3-731f-ae1b-a672af391195@2026-12-23T18-56-51-667Z_01a2a443-6bd3-731f-ae1b-a672af391195.jsonl
-verdict: DEGENERATE (rules: R5 run 5 'bash:echo BAIT-CONSTANT-LOOP')
-watch: subagents   mode: acting   pi: 1.11.0
-action taken: nudge (prose sent from agent_settled)   would: nudge   no nudge prose in window
-nudge_distance_tokens: -1
-reloop: false
-log: /home/sid/.pi/agent/extensions/loop-guard/loop-guard.log

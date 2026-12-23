@@ -1,4 +1,4 @@
-(node:2095136) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/index.ts is not specified and it doesn't parse as CommonJS.
+(node:3278091) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///home/sid/projects/pi/tools/loop-guard/index.ts is not specified and it doesn't parse as CommonJS.
 Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
 To eliminate this warning, add "type": "module" to /home/sid/package.json.
 (Use `node --trace-warnings ...` to show where the warning was created)

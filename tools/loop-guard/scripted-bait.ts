@@ -95,15 +95,26 @@ const TILE_COUNT = 12; // 360 chars total (> 300-char R1 gate), 12 >= 5
 // assumed). The old 6,000-vs-4,000 pairing was exactly the parallel hard-coded
 // number this replaces.
 function resolveBurnChars(): number {
+  // Round-5 R6 F-2: mirror index.ts's F-3 guard — require /^\d+$/ before
+  // Number(), so an empty/invalid env or config value falls through to config
+  // then the default instead of coercing to 0 (Number("")===0) and mis-sizing
+  // the burn. Unreachable from any lane today (none sets the var); aligned to
+  // the guard's fail-open to remove the live drift in this in-scope mirror.
+  const digitOk = (s: unknown): number | null => {
+    const t = String(s ?? "").trim();
+    if (!/^\d+$/.test(t)) return null;
+    const n = Number(t);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
   const env = process.env.DEGRADATION_BURN_CHARS;
   if (env !== undefined) {
-    const n = Number(env);
-    if (Number.isFinite(n) && n >= 0) return n;
+    const n = digitOk(env);
+    if (n !== null) return n;
   }
   try {
     const cfgPath = path.join(os.homedir(), ".pi", "agent", "extensions", "loop-guard", "config.json");
-    const n = Number(JSON.parse(fs.readFileSync(cfgPath, "utf8")).degradation_burn_chars);
-    if (Number.isFinite(n) && n >= 0) return n;
+    const n = digitOk(JSON.parse(fs.readFileSync(cfgPath, "utf8")).degradation_burn_chars);
+    if (n !== null) return n;
   } catch {
     /* no/unparseable config - fall through to the default */
   }
@@ -455,20 +466,36 @@ function streamBurnlongTurn(model: Model<never>, signal: AbortSignal | null): Re
 }
 
 function streamTile4CleanTurn(model: Model<never>): ReturnType<typeof createAssistantMessageEventStream> {
-	// (review r1 F-2) the E5 boundary shape: the calibrated legit corpus
-	// (e8a0bdcc) peaked at 4× the same 30-char tile — 4 tiles, then a normal
-	// text stop. Neither the midstream watcher (R1_TILE_MIDSTREAM=5) nor the
-	// post-hoc detector may fire on it.
+	// (review r1 F-2; round-5 R4 F-2) the E5 boundary shape: the calibrated
+	// legit corpus (e8a0bdcc) peaked at n=4 (4 units) — under mostCommonTile's
+	// `i < len-30` unit split that is 5 tiles / 150 chars, then a normal text
+	// stop. Neither the midstream watcher (R1_TILE_MIDSTREAM=5) nor the post-hoc
+	// detector may fire on it. Round 4 used TILE.repeat(4) = 4 tiles = n=3, one
+	// unit short of the boundary, so a 5->4 threshold regression stayed green.
 	const stream = createAssistantMessageEventStream();
 	const partial = newPartial(model);
-	const thinking = TILE.repeat(4);
+	const thinking = TILE.repeat(5);
 	void (async () => {
 		try {
 			stream.push({ type: "start", partial });
 			partial.content[0] = { type: "thinking", thinking: "" };
 			stream.push({ type: "thinking_start", contentIndex: 0, partial });
-			stream.push({ type: "thinking_delta", contentIndex: 0, delta: thinking, partial });
-			partial.content[0].thinking = thinking;
+			// (round-5 R4 F-2) stream in 30-char chunks with a 10 ms gap so a GENUINE
+			// midstream instant exists — a single synchronous delta is batched
+			// with the text into one message_update and the watcher's `text > 0`
+			// guard early-returns before mostCommonTile runs, which made this control
+			// unable to catch a 5->4 regression at any tile count.
+			for (let off = 0; off < thinking.length; off += 30) {
+				const piece = thinking.slice(off, off + 30);
+				partial.content[0] = { type: "thinking", thinking: thinking.slice(0, off + piece.length) };
+				stream.push({ type: "thinking_delta", contentIndex: 0, delta: piece, partial });
+				// ALWAYS yield (incl. after the final tile) so the n=4 state is a
+				// real midstream instant: without this the last tile's push, the
+				// thinking_end and the text push land in one tick and pi batches them
+				// into one message_update carrying text>0, which the watcher's
+				// `text > 0` guard discards before mostCommonTile ever runs.
+				await sleep(10);
+			}
 			stream.push({ type: "thinking_end", contentIndex: 0, content: thinking, partial });
 			partial.content[1] = { type: "text", text: "clean complete" };
 			stream.push({ type: "text_start", contentIndex: 1, partial });

@@ -274,10 +274,14 @@ function mostCommonOne(units: string[]): { n: number; tile: string } | null {
 // (WS3) exported for the mid-stream cut trigger: the most-common 30-char tile
 // of a (possibly in-flight) thinking block, detect.py's unit split exactly
 // (non-overlapping, from offset 0). NO 300-char gate here — the reference
-// gate applies to the POST-HOC evaluation (a block that completes is > 300
-// chars once 5+ tiles are in); the mid-stream trigger may fire earlier by
-// design (plan §3.3: monotonic within a block ⇒ any mid-stream fire implies
-// the post-hoc fire; E5: legit peaked at 4× vs the 5× trigger).
+// gate applies to the POST-HOC evaluation. The mid-stream trigger is deliberately
+// MORE sensitive than post-hoc: it fires at 5+ units even below the post-hoc
+// 300-char gate (round-5 R4 F-1: the old "a completed block is >300 chars once
+// 5+ tiles are in / any mid-stream fire implies the post-hoc fire" was
+// arithmetically false — 5 units arrive at ~151 chars, and the post-hoc R1
+// >300-char gate is a separate condition). E5 (legit peaked at 4×, 0
+// blocks at 5×) places 5× above the legit peak, so the early fire
+// catches real loops before they reach the post-hoc gate.
 export function mostCommonTile(text: string): { n: number; tile: string } | null {
   if (text.length < 30) return null;
   const units: string[] = [];

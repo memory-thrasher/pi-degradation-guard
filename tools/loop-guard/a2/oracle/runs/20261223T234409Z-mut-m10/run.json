@@ -1,0 +1,11 @@
+{
+  "runname": "mut-m10",
+  "wall_seconds": 0.026,
+  "first_ts": 1798069449859,
+  "last_ts": 1798069449885,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "r1-sync-recover"
+  ]
+}

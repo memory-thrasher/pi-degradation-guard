@@ -147,7 +147,20 @@ function parseValue(spec: KeySpec, raw: unknown): { value: unknown; error: strin
     return { value: "off", error: `invalid degradation_watch ${JSON.stringify(v)} (want on|subagents|off) -> fail-open: off` };
   }
   if (spec.runtime === "recurrence") {
-    const n = Number(raw);
+    // Round-5 R4 F-3: reject null/empty/blank/non-integer BEFORE Number() —
+    // Number(null)===0 and Number("")===0 would silently coerce a malformed
+    // config to recurrence 0 (a ~4K-token scan window instead of the default
+    // 20000), making scanNudgeProse report absent and decide() re-nudge where
+    // §3.4 / the no-self-amplification invariant require abort. Mirror the
+    // burn_chars guard; allow a leading minus (recurrence<0 = no-nudge mode).
+    const rs = String(raw ?? "").trim();
+    if (!/^-?\d+$/.test(rs)) {
+      return {
+        value: DEFAULTS.degradation_nudge_recurrence,
+        error: `invalid degradation_nudge_recurrence ${JSON.stringify(raw)} -> fail-open: default`,
+      };
+    }
+    const n = Number(rs);
     if (Number.isFinite(n)) return { value: n, error: null };
     return {
       value: DEFAULTS.degradation_nudge_recurrence,
@@ -657,10 +670,13 @@ export default function loopGuard(pi: any, _init: any) {
   // ---------- WS3: MIDSTREAM CUT WATCHER (plan §3.3; E15-safe; acting only) ----------
   // Two live cut triggers on the in-flight assistant message:
   //   R1 attractor: most-common 30-char tile of the thinking block reaches >= 5
-  //                 (monotonic within a block ⇒ any midstream fire implies the
-  //                 post-hoc fire; E5: legit peaked at 4×);
-  //   burn watcher (R4 class): thinking > 4000 chars, no toolCall yet, no
-  //                 visible text yet (E15: legit peak 3,265 chars — 27% below).
+  //                 (deliberately MORE sensitive than the post-hoc R1 gate — fires at
+  //                 5+ units even below 300 chars; round-5 R4 F-1 corrected the old false
+  //                 "implies the post-hoc fire" claim — 5 units arrive at ~151 chars.
+  //                 E5: legit peaked at 4×, 0 blocks at 5× — 5× is above the legit peak);
+  //   burn watcher (R4 class): thinking over the configured burn-chars threshold
+  //                 (default 24576, config-driven since Dec-11 FIX A), no toolCall
+  //                 yet, no visible text yet (E15: legit peak 3,265 chars).
   // Cut = ctx.abort() scheduled OUTSIDE the message_update delivery stack
   // (WS0 probe mechanics). The nudge (if the decision says nudge) is sent
   // from agent_settled of the aborted run — never from here (E17 negative

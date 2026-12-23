@@ -3,19 +3,19 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a24b model=clean-think env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on]
-state pre-offset: 62370 bytes
+state pre-offset: 94540 bytes
 clean complete
 [run-scripted] lane exit=0
 {
   "runname": "a24b",
-  "wall_seconds": 0.014,
-  "first_ts": 1798052211151,
-  "last_ts": 1798052211165,
+  "wall_seconds": 0.013,
+  "first_ts": 1798069444994,
+  "last_ts": 1798069445007,
   "assistant_turns": 2,
   "toolcalls": 1,
   "models": [
     "clean-think"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T185651Z-a24b
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T234405Z-a24b
 [run-scripted] done (lane exit=0)
