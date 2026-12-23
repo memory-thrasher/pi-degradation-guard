@@ -3,20 +3,19 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a24 model=kill-ok env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on]
-state pre-offset: 38955 bytes
-Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
+state pre-offset: 62370 bytes
 KILL-OK
 [run-scripted] lane exit=0
 {
   "runname": "a24",
-  "wall_seconds": 0.002,
-  "first_ts": 1796364465007,
-  "last_ts": 1796364465009,
+  "wall_seconds": 0.003,
+  "first_ts": 1798052210874,
+  "last_ts": 1798052210877,
   "assistant_turns": 1,
   "toolcalls": 0,
   "models": [
     "kill-ok"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261204T060745Z-a24
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T185650Z-a24
 [run-scripted] done (lane exit=0)

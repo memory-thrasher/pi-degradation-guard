@@ -3,20 +3,19 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a21e model=r1-burn env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=on]
-state pre-offset: 36319 bytes
-Warning: models.json error: Provider "llama.cpp": Provider llama.cpp: "baseUrl" is required when defining custom models.
+state pre-offset: 59734 bytes
 bait sequence complete
 [run-scripted] lane exit=0
 {
   "runname": "a21e",
   "wall_seconds": 0.006,
-  "first_ts": 1796364463996,
-  "last_ts": 1796364464002,
+  "first_ts": 1798052209781,
+  "last_ts": 1798052209787,
   "assistant_turns": 2,
   "toolcalls": 0,
   "models": [
     "r1-burn"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261204T060744Z-a21e
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T185649Z-a21e
 [run-scripted] done (lane exit=0)

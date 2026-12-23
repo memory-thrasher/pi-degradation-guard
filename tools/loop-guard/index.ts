@@ -155,7 +155,19 @@ function parseValue(spec: KeySpec, raw: unknown): { value: unknown; error: strin
     };
   }
   if (spec.runtime === "burn_chars") {
-    const n = Number(raw);
+    // Round-4 R4 F-3: reject null/empty/blank/non-digit BEFORE Number() —
+    // Number(null)===0 and Number("")===0 pass isFinite&&>=0 and would fail
+    // open to the most dangerous threshold (0 → R4 fires on every >30-char
+    // thinking message). Only a non-negative integer is accepted; anything
+    // else fails open to the default.
+    const bs = String(raw ?? "").trim();
+    if (!/^\d+$/.test(bs)) {
+      return {
+        value: DEFAULTS.degradation_burn_chars,
+        error: `invalid degradation_burn_chars ${JSON.stringify(raw)} -> fail-open: default`,
+      };
+    }
+    const n = Number(bs);
     if (Number.isFinite(n) && n >= 0) return { value: n, error: null };
     return {
       value: DEFAULTS.degradation_burn_chars,
@@ -823,11 +835,13 @@ export default function loopGuard(pi: any, _init: any) {
     // Incremental update — O(1) per turn (plan §3.3). The pure detector is
     // driven on (event.message, event.toolResults); no whole-session re-scan.
     const before = detState;
+    // burn_chars is scoped to the midstream watcher below — NOT the post-hoc
+    // detector (owner 2026-12-23, round-4 F-1). update() uses the detect.py
+    // reference thresholds (R2 8000 / R3 4000 / R4 4000).
     detState = update(
       detState,
       e?.message ?? null,
       Array.isArray(e?.toolResults) ? e.toolResults : [],
-      cfg.burn_chars,
     );
     const result = stateResult(detState);
     const label = sessionLabel(ctx);

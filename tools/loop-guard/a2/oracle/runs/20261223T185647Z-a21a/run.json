@@ -1,0 +1,11 @@
+{
+  "runname": "a21a",
+  "wall_seconds": 0.109,
+  "first_ts": 1798052207018,
+  "last_ts": 1798052207127,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "r1-recover"
+  ]
+}

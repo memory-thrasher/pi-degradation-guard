@@ -1,0 +1,2 @@
+{"ts":"2026-12-23T18:56:48.960Z","watch":"on","rules":{"R4":"burn 24600 chars (midstream watcher: no tool/text yet)"},"action":"nudge","nudge_distance_tokens":-1,"reason":"midstream cut: burn 24600 chars (midstream watcher: no tool/text yet); no nudge prose in window"}
+{"ts":"2026-12-23T18:56:49.021Z","watch":"on","rules":{"R4":"burn 24600 chars (midstream watcher: no tool/text yet)"},"action":"nudge","nudge_distance_tokens":-1,"reason":"nudge sent at settled (cut: midstream)"}
