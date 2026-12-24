@@ -1,0 +1,11 @@
+{
+  "runname": "mut-m11",
+  "wall_seconds": 0.002,
+  "first_ts": 1798075363386,
+  "last_ts": 1798075363388,
+  "assistant_turns": 1,
+  "toolcalls": 0,
+  "models": [
+    "r1-burn"
+  ]
+}

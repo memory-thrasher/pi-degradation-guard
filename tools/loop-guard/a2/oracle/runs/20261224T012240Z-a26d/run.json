@@ -1,0 +1,11 @@
+{
+  "runname": "a26d",
+  "wall_seconds": 0.003,
+  "first_ts": 1798075360412,
+  "last_ts": 1798075360415,
+  "assistant_turns": 1,
+  "toolcalls": 0,
+  "models": [
+    "r1-recover"
+  ]
+}

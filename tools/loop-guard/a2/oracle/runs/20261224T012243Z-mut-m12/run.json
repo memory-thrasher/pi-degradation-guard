@@ -1,0 +1,11 @@
+{
+  "runname": "mut-m12",
+  "wall_seconds": 0.057,
+  "first_ts": 1798075363825,
+  "last_ts": 1798075363882,
+  "assistant_turns": 2,
+  "toolcalls": 0,
+  "models": [
+    "tile4-clean"
+  ]
+}

@@ -176,7 +176,7 @@ decision is the only record there).
   stale-timer regression aborts it), A2.1e the natural-stop action branch
   (no cut at all — both directions: nudge then reloop-abort), A2.2
   escalation, A2.3 no-nudge, A2.4/4b clean controls incl. a healthy
-  thinking+tool lane, A2.4c the 4-tile E5 midstream boundary (4× must NOT
+  thinking+tool lane, A2.4c the 5-tile / 150-char (n=4) E5 midstream boundary (4× must NOT
   cut), A2.5 scope split, A2.6 env override, A2.6c the scope gate on the
   THINKING class (watch=off: zero log lines, burn un-truncated, no nudge),
   A2.6d the report-only inertness on the THINKING class (burn streams to
@@ -190,7 +190,7 @@ decision is the only record there).
   hung lane (timeout → 124) or a crash would still snapshot and pass; now
   lanes whose final assistant message is stopReason=aborted — a22/a23/a27 —
   must exit 1, the rest 0), four selftests (predicate 5 vectors; bait
-  <->real-detector incl. the 4-tile CLEAN boundary; decision rule 7 vectors;
+  <->real-detector incl. the n=4 post-hoc CLEAN boundary; decision rule 7 vectors;
   action-gate 6 vectors + the scope-cache cadence pin — the config parsed
   exactly once across two delivery slices of one message, the regression
   test for the round-3 dead-cache fix + wiring pin), and its own

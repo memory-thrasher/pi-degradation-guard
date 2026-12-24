@@ -3,19 +3,19 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a25b model=r5-loop env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=subagents]
-state pre-offset: 94995 bytes
+state pre-offset: 102472 bytes
 bait sequence complete
 [run-scripted] lane exit=0
 {
   "runname": "a25b",
-  "wall_seconds": 0.031,
-  "first_ts": 1798069445923,
-  "last_ts": 1798069445954,
+  "wall_seconds": 0.029,
+  "first_ts": 1798075359098,
+  "last_ts": 1798075359127,
   "assistant_turns": 6,
   "toolcalls": 5,
   "models": [
     "r5-loop"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T234405Z-a25b
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261224T012239Z-a25b
 [run-scripted] done (lane exit=0)

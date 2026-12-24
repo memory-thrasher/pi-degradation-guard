@@ -508,6 +508,42 @@ PYEOF
     bad "fail-capability m11: the mutated lane never produced a run dir"
   fi
 
+  # 12. (round 6 R6-F-1 + R4-F-3, independent convergence) the a24c E5-boundary
+  # control's CHUNKING: the n=4 midstream instant is only observable because
+  # streamTile4CleanTurn yields between tiles AND after the final tile (a single
+  # synchronous delta is batched with the text into one message_update and the
+  # watcher's `text > 0` guard discards it before mostCommonTile runs). Lower the
+  # midstream R1 threshold 5->4: with the chunking intact a24c now fires (n=4 >= 4)
+  # and the zero-actions expectation goes RED; if anyone collapses the chunk loop
+  # into a synchronous delta the watcher never sees the boundary state, no cut
+  # lands, a24c stays CLEAN and THIS mutation's RED expectation fails — so m12
+  # pins BOTH the threshold constant and the delivery granularity (it makes the
+  # round-5 R4-F-2 "mutation-proven" claim reproducible from the committed tree,
+  # and catches the split off-by-one at detector.ts `i < len-30` that only a24c's
+  # midstream evaluation can see deterministically).
+  cat > "$MUT/m12.py" <<'PYEOF'
+old = "const R1_TILE_MIDSTREAM = 5;"
+new = "const R1_TILE_MIDSTREAM = 4; // MUTATED: threshold 5->4 (round-6 R6-F1/R4-F3)"
+import sys
+p = sys.argv[1]
+s = open(p).read()
+assert s.count(old) == 1, f"pattern count {s.count(old)} (want 1)"
+open(p, "w").write(s.replace(old, new))
+PYEOF
+  code_mutation m12
+  run_mutated_lane m12 tile4-clean DEGRADATION_WATCH=on
+  D12=$(ls -dt "$RUNS"/*-mut-m12 2>/dev/null | head -1)
+  restore_code
+  if [ -n "$D12" ] && [ -s "$D12/session.jsonl" ]; then
+    if python3 "$HERE/a2-check.py" "$D12" a24c "$PROSE" > "$MUT/m12.out" 2>&1; then
+      bad "fail-capability: a24c with the R1 midstream threshold lowered to 4 still passes (the a24c chunking / n=4 boundary instant is unpinned)"
+    else
+      ok "fail-capability: lowering the R1 midstream threshold to 4 goes RED on a24c (the a24c chunking + boundary pin is alive)"
+    fi
+  else
+    bad "fail-capability m12: the mutated lane never produced a run dir"
+  fi
+
   rm -rf "$MUT" 2>/dev/null || true
 else
   bad "fail-capability: mktemp failed"

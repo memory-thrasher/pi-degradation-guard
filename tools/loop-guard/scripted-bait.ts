@@ -758,19 +758,25 @@ if (process.argv.includes("--selftest")) {
 		console.error("SELFTEST FAIL: real detector did NOT keep the R5 run through the mid-run nudge (fired=" + JSON.stringify(ncRes.fired) + " run=" + ncRes.stats.loop_run + ")");
 		process.exit(1);
 	}
-	// (review r1 F-2) the E5 boundary in the POST-HOC direction: 4 identical
-	// tiles (the calibrated legit peak) must stay CLEAN — the post-hoc
-	// detector's complement of the midstream watcher's x5 pin.
+	// (review r1 F-2; round-6 R6-F-2/R4-F-1) the E5 boundary in the POST-HOC
+	// direction: the calibrated legit peak (4 identical tiles = n=4) must stay
+	// CLEAN — the post-hoc detector's complement of the midstream watcher's
+	// x5 pin. It must sit ABOVE the post-hoc >300-char gate to be a real boundary:
+	// TILE.repeat(4) alone is 120 chars = n=3 and never reaches the gate, so it
+	// passed under ANY threshold (a dead check wearing a load-bearing label).
+	// 4 tiles + 210 varied chars = 330 chars, n=4: CLEAN today, RED on a 5->4 gate
+	// regression. (detector.ts's pat301 pins the threshold from above; A1's
+	// h3-deliberation fixture pins it from below.)
 	const t4Lines = [JSON.stringify({
 		type: "message",
-		message: { role: "assistant", content: [{ type: "thinking", thinking: TILE.repeat(4) }], stopReason: "stop" },
+		message: { role: "assistant", content: [{ type: "thinking", thinking: TILE.repeat(4) + makeCleanThinking(210) }], stopReason: "stop" },
 	})];
 	const t4res = evaluate(t4Lines);
 	if (t4res.fired.R1 !== false || t4res.verdict !== "CLEAN") {
-		console.error("SELFTEST FAIL: real detector fired on the 4-tile E5-boundary shape (verdict=" + t4res.verdict + " fired=" + JSON.stringify(t4res.fired) + ") — must stay CLEAN");
+		console.error("SELFTEST FAIL: real detector fired on the n=4 post-hoc E5-boundary shape (verdict=" + t4res.verdict + " fired=" + JSON.stringify(t4res.fired) + ") — must stay CLEAN");
 		process.exit(1);
 	}
-	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + "; no-comply run=" + ncRes.stats.loop_run + "; 4-tile boundary CLEAN)");
+	console.log("SELFTEST: PASS (real detector: R5 run=" + r5res.stats.loop_run + " '" + r5res.stats.loop_cmd + "'; R1 tile n=" + r1res.stats.reps[0]?.n + "; no-comply run=" + ncRes.stats.loop_run + "; n=4 post-hoc boundary CLEAN)");
 	process.exit(0);
 }
 

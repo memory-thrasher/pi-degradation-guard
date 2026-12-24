@@ -1,0 +1,8 @@
+loop-guard signal 2026-12-24T01:22:40.834Z
+session: 01a2a5a4-a5e5-7206-8165-609824729b1e@2026-12-24T01-22-40-741Z_01a2a5a4-a5e5-7206-8165-609824729b1e.jsonl
+verdict: DEGENERATE (rules: R5 run 6 'bash:echo BAIT-CONSTANT-LOOP')
+watch: on   mode: acting   pi: 1.11.0
+action taken: abort (no second nudge — fail open)   would: abort   nudge prose in window (distance 254 tokens) — fail open, no second nudge
+nudge_distance_tokens: 254
+reloop: true
+log: /home/sid/.pi/agent/extensions/loop-guard/loop-guard.log

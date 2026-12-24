@@ -3,19 +3,19 @@ bait target:  /home/sid/projects/pi/tools/loop-guard/scripted-bait.ts
 signal path:  /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-signal.txt
 state path:   /home/sid/projects/pi/tools/loop-guard/a2/signals/loop-guard-state.json
 [run-scripted] runname=a26c model=r1-recover env=[ LOOP_GUARD_REPORT_ONLY=0 DEGRADATION_WATCH=off]
-state pre-offset: 95436 bytes
+state pre-offset: 102913 bytes
 burn sequence complete
 [run-scripted] lane exit=0
 {
   "runname": "a26c",
   "wall_seconds": 0.003,
-  "first_ts": 1798069446911,
-  "last_ts": 1798069446914,
+  "first_ts": 1798075360029,
+  "last_ts": 1798075360032,
   "assistant_turns": 1,
   "toolcalls": 0,
   "models": [
     "r1-recover"
   ]
 }
-SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261223T234407Z-a26c
+SNAPSHOT: /home/sid/projects/pi/tools/loop-guard/a2/oracle/runs/20261224T012240Z-a26c
 [run-scripted] done (lane exit=0)

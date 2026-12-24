@@ -156,19 +156,22 @@ console.log(
 );
 if (!wiringOk) fail++;
 
-// R6 F-1 wiring pin (round 5): the F-1 fix's turn_end half — update() no longer
-// threaded with cfg.burn_chars — has no behavioral pin (every oracle stays green
-// under a re-threading at the DEFAULT config, because the a21c banked burn of
-// 25,600 still exceeds 24,576 and no lane sets DEGRADATION_BURN_CHARS). The
-// owner's round-4 F-2 no-test disposition was about NON-DEFAULT burn_chars
-// values and does not cover this regression-test gap. Structural pin:
-// cfg.burn_chars must appear exactly twice in index.ts (the legacy
-// BURN_MIDSTREAM_CHARS comment + the status render). Re-threading it into the
-// turn_end update() call makes it 3 -> RED.
-const burnSites = (src.match(/cfg\.burn_chars/g) || []).length;
-const burnWiringOk = burnSites === 2;
+// R6-F1 wiring pin (round 5; hardened round 6 R4-F2): pin the turn_end update()
+// CALL SITE to the exact 3-argument post-hoc form, not a token count. Counting
+// `cfg.burn_chars` occurrences is blind to a re-thread via the other spellings
+// this file uses (mid.burnChars, scopeCfg.burn_chars) AND to a destructured alias
+// (const { burn_chars: x } = cfg; update(..., x)) AND false-REDs if the dead
+// BURN_MIDSTREAM_CHARS constant is deleted (a counted site lived in its comment).
+// This regex matches the 3-arg call (detState, message, toolResults); ANY 4th
+// argument (any spelling, any alias) breaks the match -> RED, while unrelated
+// edits (deleting the unused legacy constant, which lives outside the call) leave
+// it GREEN. (A burn-substring check inside the call was rejected first: it misses
+// the destructured alias R4-F2 demonstrated.)
+const updateCall3Arg =
+  /update\(\s*detState,\s*e\?\.message\s*\?\?\s*null,\s*Array\.isArray\(e\?\.toolResults\)\s*\?\s*e\.toolResults\s*:\s*\[\],\s*\)/;
+const burnWiringOk = updateCall3Arg.test(src);
 console.log(
-  `${burnWiringOk ? "ok" : "FAIL"} wiring: ${burnSites} cfg.burn_chars sites in index.ts (want 2: legacy comment + status render; a re-threaded turn_end update() would make 3)`,
+  `${burnWiringOk ? "ok" : "FAIL"} wiring: turn_end update() is the exact 3-arg post-hoc form (any re-threaded 4th argument, any spelling or alias, breaks this match)`,
 );
 if (!burnWiringOk) fail++;
 
