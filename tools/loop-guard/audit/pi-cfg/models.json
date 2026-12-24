@@ -24,8 +24,33 @@
           "contextWindow": 131072,
           "maxTokens": 49152,
           "reasoning": true
+        },
+        {
+          "id": "pool-image-text-qwen-md",
+          "name": "pool-image-text-qwen-md",
+          "api": "openai-completions",
+          "contextWindow": 131072,
+          "maxTokens": 49152,
+          "input": [
+            "text"
+          ],
+          "reasoning": true,
+          "compat": {
+            "thinkingTokenBudgetField": "thinking_budget_tokens",
+            "thinkingFormat": "qwen-chat-template"
+          }
         }
-      ]
+      ],
+      "baseUrl": "http://127.0.0.1:8000",
+      "modelOverrides": {
+        "pool-image-text-qwen-md": {
+          "reasoning": true,
+          "compat": {
+            "thinkingTokenBudgetField": "thinking_budget_tokens",
+            "thinkingFormat": "qwen-chat-template"
+          }
+        }
+      }
     }
   }
 }

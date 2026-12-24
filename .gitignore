@@ -6,3 +6,7 @@ watch-registry.jsonl
 .watchdog.lock
 tools/loop-guard/a2/signals/
 tools/loop-guard/audit/pi-cfg-di/
+
+# secret hygiene — never commit keys
+*.env
+mcp-keys.env
