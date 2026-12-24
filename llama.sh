@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 
 MODELS_DIR=/mnt/data/ai_models
 PRESET=$HOME/projects/pi/presets.ini
-LLAMA_SERVER=$HOME/projects/llama.cpp/build/bin/llama-server
+LLAMA_SERVER=llama-server
 export LD_LIBRARY_PATH=$HOME/projects/llama.cpp/build/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 
 # Per-GPU margins (non-llama VRAM usage) live in presets.prefs.ini [VulkanN]
