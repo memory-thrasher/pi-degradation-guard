@@ -10,3 +10,6 @@ tools/loop-guard/audit/pi-cfg-di/
 # secret hygiene — never commit keys
 *.env
 mcp-keys.env
+
+# editor session state (auto-generated)
+.emacs.desktop
